@@ -112,6 +112,9 @@ export interface Engineer {
   state: string;
   pincode: string;
   address: string;
+  /** Demo map coordinates (city-level); absent until seed fields are merged. */
+  latitude?: number;
+  longitude?: number;
   serviceRadiusKm: number;
   skills: string[];
   productExpertise: string[];

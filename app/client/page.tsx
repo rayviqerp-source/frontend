@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -16,12 +17,18 @@ import { useStore } from "@/lib/store";
 import { useActiveCustomer } from "@/lib/session";
 import { PRODUCT_CATEGORY_LABELS } from "@/lib/constants";
 import { inverterArtFor } from "@/lib/inverter-art";
+import { CITY_COORDS, haversineKm } from "@/lib/geo";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/states";
 import { InverterBackdrop } from "@/components/ui/inverter-backdrop";
 import { PersonPhoto } from "@/components/ui/person-photo";
+
+const EngineerMap = dynamic(() => import("@/components/marketplace/engineer-map"), {
+  ssr: false,
+  loading: () => <div className="h-44 animate-pulse rounded-xl bg-surface-alt sm:h-52" />,
+});
 
 const AVATAR_COLORS = ["#2554e0", "#0e7c66", "#b45309", "#7c3aed", "#be123c", "#0369a1", "#a16207"];
 
@@ -41,12 +48,39 @@ export default function ClientHomePage() {
 
   const customer = useActiveCustomer();
 
-  const engineers = useMemo(
+  const customerPoint = customer ? CITY_COORDS[customer.city] : undefined;
+
+  const distanceKm = (e: { latitude?: number; longitude?: number }) =>
+    customerPoint && e.latitude != null && e.longitude != null
+      ? Math.round(haversineKm(customerPoint, { latitude: e.latitude, longitude: e.longitude }))
+      : null;
+
+  const engineers = useMemo(() => {
+    const list = state.engineers.filter(
+      (e) => e.status === "active" && e.verification === "approved",
+    );
+    if (!customerPoint) {
+      return list.sort((a, b) => b.rating - a.rating || b.completedJobs - a.completedJobs);
+    }
+    const distance = (e: (typeof list)[number]) =>
+      e.latitude != null && e.longitude != null
+        ? haversineKm(customerPoint, { latitude: e.latitude, longitude: e.longitude })
+        : Number.MAX_SAFE_INTEGER;
+    return list.sort((a, b) => distance(a) - distance(b) || b.rating - a.rating);
+  }, [state.engineers, customerPoint]);
+
+  const mapEngineers = useMemo(
     () =>
-      state.engineers
-        .filter((e) => e.status === "active" && e.verification === "approved")
-        .sort((a, b) => b.rating - a.rating || b.completedJobs - a.completedJobs),
-    [state.engineers],
+      engineers.map((e) => ({
+        id: e.id,
+        name: e.name,
+        city: e.city,
+        rating: e.rating,
+        availability: e.availability,
+        latitude: e.latitude,
+        longitude: e.longitude,
+      })),
+    [engineers],
   );
 
   const sites = customer ? state.sites.filter((s) => s.customerId === customer.id) : [];
@@ -146,13 +180,26 @@ export default function ClientHomePage() {
         </Card>
       )}
 
+      {/* Nearby engineers on a map — marker opens the same profile as the cards */}
+      <Card padded={false} className="overflow-hidden">
+        <div className="px-4 pt-4 sm:px-5 sm:pt-5">
+          <CardHeader
+            title="Nearby engineers"
+            description={`Engineers around ${customer.city} — tap a marker to view the profile.`}
+          />
+        </div>
+        <div className="p-3 sm:p-4">
+          <EngineerMap engineers={mapEngineers} centerCity={customer.city} />
+        </div>
+      </Card>
+
       {/* Recommended engineers — responsive grid (2 on mobile, 4 on desktop) */}
       <div>
         <div className="flex items-end justify-between gap-3">
           <div>
             <h2 className="text-[15px] font-semibold tracking-tight text-ink">Top engineers for you</h2>
             <p className="mt-0.5 text-[12px] text-ink-muted">
-              Highest rated verified professionals on the RAYVIQ network
+              Nearest verified professionals around {customer.city}
             </p>
           </div>
           <Link href="/marketplace" className="text-[13px] font-medium text-brand-700 hover:text-brand-800">
@@ -204,7 +251,8 @@ export default function ClientHomePage() {
                   </p>
                   <p className="mt-0.5 flex items-center gap-1 truncate text-[11.5px] text-ink-muted">
                     <MapPin className="h-3 w-3 shrink-0 text-ink-faint" aria-hidden />
-                    {e.city} · {e.experienceYears} yrs
+                    {e.city}
+                    {distanceKm(e) != null ? ` · ${distanceKm(e)} km` : ""} · {e.experienceYears} yrs
                   </p>
 
                   <div className="mt-2 flex flex-wrap gap-1">

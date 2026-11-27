@@ -138,13 +138,25 @@ function withCurrentVendors(parsed: AppState): AppState {
   return parsed;
 }
 
+/** Merge city-level demo coordinates onto persisted engineers. */
+function withEngineerLocations(parsed: AppState): AppState {
+  const seedById = new Map(seedEngineers.map((e) => [e.id, e]));
+  parsed.engineers = (parsed.engineers ?? []).map((engineer) => {
+    const seed = seedById.get(engineer.id);
+    if (!seed || engineer.latitude != null) return engineer;
+    return { ...engineer, latitude: seed.latitude, longitude: seed.longitude };
+  });
+  return parsed;
+}
+
 function loadState(): AppState {
   if (typeof window === "undefined") return buildSeedState();
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return buildSeedState();
     const parsed = JSON.parse(raw) as AppState;
-    if (parsed && parsed.version === STATE_VERSION) return withCurrentVendors(parsed);
+    if (parsed && parsed.version === STATE_VERSION)
+      return withEngineerLocations(withCurrentVendors(parsed));
     return buildSeedState();
   } catch {
     return buildSeedState();
