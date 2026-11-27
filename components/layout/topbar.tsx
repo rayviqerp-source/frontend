@@ -22,15 +22,13 @@ import { Badge } from "@/components/ui/badge";
 import { Dropdown, MenuItem, MenuLabel, MenuSeparator } from "@/components/ui/tabs";
 import { MobileTopLogo } from "./sidebar";
 
-const ROLE_ORDER = [
-  "oem_admin",
-  "oem_service_manager",
-  "oem_service_executive",
-  "engineer",
-  "partner_manager",
-  "super_admin",
-  "ops_manager",
-  "support_executive",
+const ROLE_GROUPS = [
+  {
+    label: "OEM / Vendor",
+    roles: ["oem_admin", "oem_service_manager", "oem_service_executive", "partner_manager"],
+  },
+  { label: "Engineer", roles: ["engineer"] },
+  { label: "Admin", roles: ["super_admin", "ops_manager", "support_executive"] },
 ] as const;
 
 export function Topbar() {
@@ -112,23 +110,28 @@ export function Topbar() {
           {(close) => (
             <>
               <MenuLabel>Preview as role</MenuLabel>
-              {ROLE_ORDER.map((role) => (
-                <MenuItem
-                  key={role}
-                  active={role === effectiveRole}
-                  onClick={() => {
-                    setRoleOverride(role === currentUser?.role ? null : role);
-                    close();
-                    router.push("/dashboard");
-                    toast(`Viewing as ${ROLE_LABELS[role]}`, {
-                      description: "Demo role override — navigation and permissions update instantly.",
-                      tone: "info",
-                    });
-                  }}
-                >
-                  <span className="flex-1">{ROLE_LABELS[role]}</span>
-                  {role === effectiveRole && <Check className="h-3.5 w-3.5 text-brand-600" aria-hidden />}
-                </MenuItem>
+              {ROLE_GROUPS.map((group) => (
+                <div key={group.label}>
+                  <MenuLabel>{group.label}</MenuLabel>
+                  {group.roles.map((role) => (
+                    <MenuItem
+                      key={role}
+                      active={role === effectiveRole}
+                      onClick={() => {
+                        setRoleOverride(role === currentUser?.role ? null : role);
+                        close();
+                        router.push("/dashboard");
+                        toast(`Viewing as ${ROLE_LABELS[role]}`, {
+                          description: "Demo role override — navigation and permissions update instantly.",
+                          tone: "info",
+                        });
+                      }}
+                    >
+                      <span className="flex-1">{ROLE_LABELS[role]}</span>
+                      {role === effectiveRole && <Check className="h-3.5 w-3.5 text-brand-600" aria-hidden />}
+                    </MenuItem>
+                  ))}
+                </div>
               ))}
               <MenuSeparator />
               <MenuItem

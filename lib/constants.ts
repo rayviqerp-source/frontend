@@ -16,7 +16,7 @@ export const ROLE_LABELS: Record<Role, string> = {
   oem_service_manager: "OEM Service Manager",
   oem_service_executive: "OEM Service Executive",
   engineer: "Engineer",
-  partner_manager: "Service Partner Manager",
+  partner_manager: "OEM / Vendor Manager",
   super_admin: "RAYVIQ Super Admin",
   ops_manager: "RAYVIQ Operations Manager",
   support_executive: "RAYVIQ Support Executive",
@@ -34,8 +34,8 @@ export const ROLE_PORTAL: Record<Role, "oem" | "engineer" | "admin"> = {
 };
 
 export const ROLE_GROUP_LABELS = {
-  oem: "OEM / Company Portal",
-  engineer: "Engineer / Service Partner Portal",
+  oem: "OEM / Vendor Portal",
+  engineer: "Engineer Portal",
   admin: "RAYVIQ Admin Portal",
 } as const;
 

@@ -174,9 +174,9 @@ export default function ProfilePage() {
               <div className="flex items-center justify-between rounded-lg bg-surface-alt/60 px-3.5 py-2.5">
                 <span className="text-ink-muted">Portal</span>
                 <span className="font-medium text-ink">
-                  {effectiveRole.startsWith("oem")
-                    ? "OEM Portal"
-                    : effectiveRole === "engineer" || effectiveRole === "partner_manager"
+                  {effectiveRole.startsWith("oem") || effectiveRole === "partner_manager"
+                    ? "OEM / Vendor Portal"
+                    : effectiveRole === "engineer"
                       ? "Engineer Portal"
                       : "Admin Portal"}
                 </span>

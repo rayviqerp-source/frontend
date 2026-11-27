@@ -27,10 +27,16 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
   const { effectiveRole } = useStore();
   const portal = ROLE_PORTAL[effectiveRole];
   const portalNav = portal === "oem" ? OEM_NAV : portal === "engineer" ? ENGINEER_NAV : ADMIN_NAV;
+  // OEM and Vendor are one business category. Show both tool sets under a
+  // single section; `can()` below still hides items a role cannot use.
+  const isOemVendor = effectiveRole.startsWith("oem_") || effectiveRole === "partner_manager";
+  const oemVendorSection = {
+    title: "OEM / Vendor Portal",
+    items: [...OEM_NAV, ...VENDOR_NAV].flatMap((section) => section.items),
+  };
   const sections = [
-    // Service partners (vendors) get their own workspace first, then the
-    // engineer portal they already share.
-    ...(effectiveRole === "partner_manager" ? [...VENDOR_NAV, ...portalNav] : portalNav),
+    ...(isOemVendor ? [oemVendorSection] : portalNav),
+    ...(isOemVendor && effectiveRole === "partner_manager" ? ENGINEER_NAV : []),
     ...SHARED_NAV,
   ];
 

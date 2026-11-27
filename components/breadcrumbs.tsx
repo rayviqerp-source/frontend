@@ -5,7 +5,8 @@ import { usePathname } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 
 const LABELS: Record<string, string> = {
-  oem: "OEM Portal",
+  oem: "OEM / Vendor Portal",
+  vendor: "OEM / Vendor",
   engineer: "Engineer Portal",
   admin: "Admin Portal",
   tickets: "Tickets",

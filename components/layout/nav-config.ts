@@ -79,12 +79,12 @@ export const ENGINEER_NAV: NavSection[] = [
   },
 ];
 
-/** Service partner (vendor) workspace — visible to the partner_manager role. */
+/** OEM / Vendor workspace tools (same business category as OEM). */
 export const VENDOR_NAV: NavSection[] = [
   {
-    title: "Vendor Panel",
+    title: "OEM / Vendor tools",
     items: [
-      { href: "/vendor", label: "Partner Dashboard", icon: LayoutDashboard, permission: "eng.dashboard" },
+      { href: "/vendor", label: "OEM / Vendor Dashboard", icon: LayoutDashboard, permission: "eng.dashboard" },
       { href: "/vendor/engineers", label: "My Engineers", icon: Users, permission: "eng.onboarding.submit", match: ["/vendor/engineers"] },
       { href: "/vendor/onboarding", label: "Onboard Engineer", icon: UserPlus, permission: "eng.onboarding.submit" },
       { href: "/vendor/assignments", label: "Assignment Workflow", icon: ListChecks, permission: "eng.requests.view", match: ["/vendor/assignments"] },
