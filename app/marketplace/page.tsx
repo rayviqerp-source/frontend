@@ -11,6 +11,7 @@
  */
 
 import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   BadgeCheck,
@@ -37,6 +38,11 @@ import { inverterArtFor } from "@/lib/inverter-art";
 import { EmptyState, LoadingScreen } from "@/components/ui/states";
 import { InverterBackdrop } from "@/components/ui/inverter-backdrop";
 import { PersonAvatar } from "@/components/marketplace/person-avatar";
+
+const EngineerMap = dynamic(() => import("@/components/marketplace/engineer-map"), {
+  ssr: false,
+  loading: () => <div className="h-44 animate-pulse rounded-xl bg-surface-alt sm:h-52" />,
+});
 
 const AVATAR_COLORS = ["#2554e0", "#0e7c66", "#b45309", "#7c3aed", "#be123c", "#0369a1", "#a16207"];
 
@@ -133,6 +139,20 @@ export default function MarketplacePage() {
       return b.experienceYears - a.experienceYears;
     });
   }, [active, q, city, cat, avail, verify, sort]);
+
+  const mapEngineers = useMemo(
+    () =>
+      rows.map((e) => ({
+        id: e.id,
+        name: e.name,
+        city: e.city,
+        rating: e.rating,
+        availability: e.availability,
+        latitude: e.latitude,
+        longitude: e.longitude,
+      })),
+    [rows],
+  );
 
   const verifiedCount = active.filter((e) => e.verification === "approved").length;
   const totalJobs = active.reduce((s, e) => s + e.completedJobs, 0);
@@ -418,6 +438,17 @@ export default function MarketplacePage() {
               </button>
             )}
           </div>
+
+          {/* Engineers on map — marker opens the same profile as the cards */}
+          {rows.length > 0 && (
+            <div className="mt-4 rounded-2xl border border-line bg-surface p-3 shadow-card sm:p-4">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[13px] font-semibold text-ink">Engineers on map</p>
+                <p className="text-[11px] text-ink-muted">Tap a marker to open the profile</p>
+              </div>
+              <EngineerMap engineers={mapEngineers} centerCity={city || undefined} />
+            </div>
+          )}
 
           {/* Cards */}
           {rows.length === 0 ? (
