@@ -1,40 +1,15 @@
 /**
- * Optional backend bridge for company logos and Google Sign-In.
+ * Centralized backend API client.
  *
- * The demo has no API configured, so the data URL is stored with the partner
- * record in the local demo store. When `NEXT_PUBLIC_API_URL` is set, the logo
- * is uploaded through the backend's `/uploads/logo` endpoint instead and its
- * hosted URL is saved. A failed upload falls back to the local data URL so
- * the UI keeps working offline.
+ * NEXT_PUBLIC_API_URL must include the backend's /api prefix, e.g.
+ * http://localhost:4000/api. All workspace calls send the JWT access token
+ * stored at login; refresh tokens are never sent as bearer credentials.
  */
-/** Must include the backend's /api prefix, e.g. http://localhost:4000/api */
 const API_BASE = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
 
-export async function uploadCompanyLogo(input: {
-  name: string;
-  dataUrl: string;
-  partnerId: string;
-}): Promise<string> {
-  if (!API_BASE) return input.dataUrl;
+const TOKEN_KEY = "rayviq.accessToken";
+const REFRESH_KEY = "rayviq.refreshToken";
 
-  try {
-    const response = await fetch(`${API_BASE}/uploads/logo`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify(input),
-    });
-    if (!response.ok) throw new Error(`Logo upload failed (${response.status})`);
-    const data = (await response.json()) as { logoUrl?: string };
-    if (!data.logoUrl) throw new Error("Logo upload returned no URL");
-    return data.logoUrl;
-  } catch (error) {
-    console.warn("Company logo upload fell back to local storage:", error);
-    return input.dataUrl;
-  }
-}
-
-/** Workspace account returned by the backend after register/login. */
 export interface WorkspaceSession {
   token: string;
   refreshToken: string;
@@ -46,13 +21,24 @@ export interface WorkspaceSession {
     platformRole?: string;
     company?: string | null;
     customerId?: string | null;
+    oemCompanyId?: string | null;
   };
 }
 
-const TOKEN_KEY = "rayviq.accessToken";
-const REFRESH_KEY = "rayviq.refreshToken";
+/** RFC 7807 problem details returned by the backend. */
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  errors?: Record<string, string>;
+  constructor(status: number, detail: string, code?: string, errors?: Record<string, string>) {
+    super(detail || `Request failed (${status}).`);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.errors = errors;
+  }
+}
 
-/** Persist the backend session so API calls can reuse it after a refresh. */
 export function saveWorkspaceSession(session: WorkspaceSession): void {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(TOKEN_KEY, session.token);
@@ -64,14 +50,115 @@ export function getAccessToken(): string | null {
   return window.localStorage.getItem(TOKEN_KEY);
 }
 
+export function getRefreshToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(REFRESH_KEY);
+}
+
 export function clearWorkspaceSession(): void {
   if (typeof window === "undefined") return;
   window.localStorage.removeItem(TOKEN_KEY);
   window.localStorage.removeItem(REFRESH_KEY);
 }
 
-/** Create a persistent workspace account in MongoDB via the backend. */
-export async function registerAccount(input: {
+/** Decoded JWT claims (client-side only — never used for authorization). */
+export interface JwtClaims {
+  sub: string;
+  role: "customer" | "engineer" | "vendor" | "oem" | "admin";
+  name: string;
+  typ?: "access" | "refresh";
+  platformRole?: string;
+  company?: string;
+  customerId?: string;
+  companyId?: string;
+  oemCompanyId?: string;
+  exp?: number;
+}
+
+export function decodeToken(token: string): JwtClaims | null {
+  try {
+    const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = part + "=".repeat((4 - (part.length % 4)) % 4);
+    return JSON.parse(decodeURIComponent(escape(atob(padded)))) as JwtClaims;
+  } catch {
+    return null;
+  }
+}
+
+export interface RequestOptions {
+  method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+  body?: unknown;
+  /** Public endpoints (auth, health, repair directory, assistant) skip the bearer header. */
+  public?: boolean;
+}
+
+/** Single fetch wrapper with structured error handling. */
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  if (!API_BASE) throw new ApiError(0, "Backend is not configured (NEXT_PUBLIC_API_URL).");
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (!options.public) {
+    const token = getAccessToken();
+    if (!token) throw new ApiError(401, "Your session has expired. Please sign in again.");
+    headers.Authorization = `Bearer ${token}`;
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: options.method ?? "GET",
+      headers,
+      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+    });
+  } catch {
+    throw new ApiError(0, "Cannot reach the backend. Check that the API server is running.");
+  }
+  const data = (await response.json().catch(() => ({}))) as T & {
+    detail?: string;
+    code?: string;
+    errors?: Record<string, string>;
+  };
+  if (!response.ok) {
+    if (response.status === 401 && !options.public) clearWorkspaceSession();
+    throw new ApiError(response.status, data.detail ?? `Request failed (${response.status}).`, data.code, data.errors);
+  }
+  return data;
+}
+
+/** Try to renew an expired access token using the stored refresh token. */
+export async function refreshAccessToken(): Promise<boolean> {
+  const refreshToken = getRefreshToken();
+  if (!refreshToken || !API_BASE) return false;
+  try {
+    const response = await fetch(`${API_BASE}/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken }),
+    });
+    if (!response.ok) return false;
+    const data = (await response.json()) as { token: string };
+    window.localStorage.setItem(TOKEN_KEY, data.token);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/* ---------------- Authentication ---------------- */
+
+export async function loginWithPassword(email: string, password: string): Promise<WorkspaceSession | null> {
+  if (!API_BASE) return null;
+  const response = await fetch(`${API_BASE}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identifier: email, password }),
+  });
+  if (response.status === 401) return null;
+  const data = (await response.json().catch(() => ({}))) as WorkspaceSession & { detail?: string };
+  if (!response.ok) throw new Error(data.detail ?? `Sign-in failed (${response.status}).`);
+  saveWorkspaceSession(data);
+  return data;
+}
+
+export interface RegisterInput {
   name: string;
   email: string;
   password: string;
@@ -80,10 +167,11 @@ export async function registerAccount(input: {
   phone: string;
   city?: string;
   state?: string;
-}): Promise<WorkspaceSession> {
-  if (!API_BASE) {
-    throw new Error("Registration needs the backend configured (NEXT_PUBLIC_API_URL).");
-  }
+  invitationToken?: string;
+}
+
+export async function registerAccount(input: RegisterInput): Promise<WorkspaceSession> {
+  if (!API_BASE) throw new Error("Registration needs the backend configured (NEXT_PUBLIC_API_URL).");
   const response = await fetch(`${API_BASE}/auth/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -101,22 +189,6 @@ export async function registerAccount(input: {
   return data;
 }
 
-/** Sign in with a registered workspace account (email + password). */
-export async function loginWithPassword(email: string, password: string): Promise<WorkspaceSession | null> {
-  if (!API_BASE) return null;
-  const response = await fetch(`${API_BASE}/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ identifier: email, password }),
-  });
-  if (response.status === 401) return null; // no registered account for this email
-  const data = (await response.json().catch(() => ({}))) as WorkspaceSession & { detail?: string };
-  if (!response.ok) throw new Error(data.detail ?? `Sign-in failed (${response.status}).`);
-  saveWorkspaceSession(data);
-  return data;
-}
-
-/** Verified Google profile returned by the backend after ID-token validation. */
 export interface GoogleSignInResult {
   token: string;
   refreshToken: string;
@@ -124,46 +196,401 @@ export interface GoogleSignInResult {
   profile: { email: string; name: string };
 }
 
-/** Exchange a Google ID token for the platform session via the backend. */
 export async function googleSignIn(idToken: string): Promise<GoogleSignInResult> {
-  if (!API_BASE) {
-    throw new Error("Google Sign-In needs the API configured (NEXT_PUBLIC_API_URL).");
-  }
-  const response = await fetch(`${API_BASE}/auth/google`, {
+  return apiRequest<GoogleSignInResult>("/auth/google", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ idToken }),
+    body: { idToken },
+    public: true,
   });
-  const data = (await response.json().catch(() => ({}))) as GoogleSignInResult & {
-    detail?: string;
-  };
-  if (!response.ok) {
-    throw new Error(data.detail ?? `Google Sign-In failed (${response.status}).`);
-  }
-  return data;
 }
 
-/** One turn of the text-only RAYVIQ assistant conversation. */
+export async function uploadCompanyLogo(input: {
+  name: string;
+  dataUrl: string;
+  partnerId: string;
+}): Promise<string> {
+  if (!API_BASE) return input.dataUrl;
+  try {
+    const data = await apiRequest<{ logoUrl: string }>("/uploads/logo", { method: "POST", body: input });
+    return data.logoUrl;
+  } catch {
+    return input.dataUrl;
+  }
+}
+
 export async function sendAssistantMessage(input: {
   message: string;
   history: { role: "user" | "assistant"; text: string }[];
   role?: string;
 }): Promise<string> {
-  if (!API_BASE) {
-    throw new Error("The AI assistant needs the backend configured (NEXT_PUBLIC_API_URL).");
-  }
-  const response = await fetch(`${API_BASE}/assistant/message`, {
+  const data = await apiRequest<{ reply: string }>("/assistant/message", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
+    body: input,
+    public: true,
   });
-  const data = (await response.json().catch(() => ({}))) as {
-    reply?: string;
-    detail?: string;
-  };
-  if (!response.ok) {
-    throw new Error(data.detail ?? `Assistant request failed (${response.status}).`);
-  }
-  if (!data.reply) throw new Error("The assistant returned an empty response.");
   return data.reply;
 }
+
+/* ---------------- Domain types ---------------- */
+
+export interface TimelineEvent {
+  at: string;
+  fromStatus: string | null;
+  status: string;
+  remarks?: string;
+  actor: string;
+  actorUserId?: string;
+  actorRole: string;
+}
+
+export interface RepairReport {
+  engineerUserId: string;
+  diagnosis: string;
+  workPerformed: string;
+  partsReplaced: string;
+  finalRemarks: string;
+  completionDetails: string;
+  photos: { name: string; url: string }[];
+  submittedAt: string;
+  updatedAt: string;
+}
+
+export interface ServiceRequest {
+  requestId: string;
+  oemCompanyId: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail?: string;
+  inverterBrand: string;
+  inverterModel?: string;
+  address: string;
+  city: string;
+  state?: string;
+  pincode?: string;
+  latitude?: number;
+  longitude?: number;
+  issueDescription: string;
+  attachments: string[];
+  status: string;
+  timeline: TimelineEvent[];
+  createdBy: string;
+  assignedEngineerId: string | null;
+  assignedEngineerName?: string | null;
+  assignedBy: string | null;
+  assignedAt: string | null;
+  assignmentHistory: {
+    engineerUserId: string;
+    previousEngineerUserId?: string;
+    assignedBy: string;
+    assignedAt: string;
+    action: string;
+  }[];
+  report: RepairReport | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RequestOverview {
+  requestId: string;
+  customerName: string;
+  city: string;
+  inverterBrand: string;
+  inverterModel: string;
+  status: string;
+  assignedEngineerId: string | null;
+  assignedEngineerName?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Paged<T> {
+  count: number;
+  total: number;
+  page: number;
+  totalPages: number;
+  [key: string]: unknown;
+  requests?: T[];
+  jobs?: T[];
+  invoices?: T[];
+}
+
+export interface AdminSummary {
+  totalOemCompanies: number;
+  totalServiceRequests: number;
+  requestsByStatus: Record<string, number>;
+  totalEngineers: number;
+  availableEngineers: number;
+  busyEngineers: number;
+  offlineEngineers: number;
+  totalCompletedJobs: number;
+  totalUnableToCompleteJobs: number;
+}
+
+export interface OemSummary {
+  oemCompanyId: string;
+  totalRequests: number;
+  requestsByStatus: Record<string, number>;
+  activeRequests: number;
+  completedRequests: number;
+  unableToCompleteRequests: number;
+  assignedJobs: number;
+  unassignedRequests: number;
+}
+
+export interface OemCompany {
+  companyId: string;
+  name: string;
+  status: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Presence {
+  engineerUserId: string;
+  latitude: number | null;
+  longitude: number | null;
+  locationUpdatedAt: string | null;
+  availability: "available" | "busy" | "offline";
+  updatedAt: string;
+}
+
+export interface AmcPlan {
+  planId: string;
+  name: string;
+  description: string;
+  price: number;
+  durationMonths: number;
+  coverage: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ServicePrice {
+  priceId: string;
+  serviceType: string;
+  price: number;
+  description: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AmcRecord {
+  recordId: string;
+  oemCompanyId: string;
+  customerRef: string;
+  customerName: string;
+  siteRef: string;
+  planId: string;
+  startDate: string;
+  endDate: string;
+  price: number;
+  status: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Invoice {
+  invoiceNumber: string;
+  oemCompanyId: string;
+  customerRef: string;
+  customerName: string;
+  serviceRequestId: string | null;
+  amcRecordId: string | null;
+  lineItemDescription: string;
+  amount: number;
+  tax: number;
+  totalAmount: number;
+  paymentStatus: "pending" | "paid" | "partially_paid" | "cancelled";
+  invoiceDate: string;
+  dueDate: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/* ---------------- API groups ---------------- */
+
+export const adminApi = {
+  summary: () => apiRequest<AdminSummary>("/service/dashboard/admin"),
+  companies: () => apiRequest<{ count: number; companies: OemCompany[] }>("/oem-companies"),
+  createCompany: (name: string) =>
+    apiRequest<OemCompany>("/oem-companies", { method: "POST", body: { name } }),
+  renameCompany: (companyId: string, name: string) =>
+    apiRequest<OemCompany>(`/oem-companies/${companyId}/name`, { method: "PATCH", body: { name } }),
+  invite: (companyId: string, email: string, role: string) =>
+    apiRequest<{ companyId: string; email: string; role: string; token: string; expiresAt: string }>(
+      `/oem-companies/${companyId}/invitations`,
+      { method: "POST", body: { email, role } },
+    ),
+  locations: () => apiRequest<{ count: number; engineers: Presence[] }>("/engineers/locations"),
+  overview: (page = 1, limit = 50) =>
+    apiRequest<Paged<RequestOverview>>(`/service/requests/overview?page=${page}&limit=${limit}`),
+  requests: (params: { status?: string; page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set("status", params.status);
+    query.set("page", String(params.page ?? 1));
+    query.set("limit", String(params.limit ?? 50));
+    return apiRequest<Paged<ServiceRequest>>(`/service/requests?${query}`);
+  },
+  request: (requestId: string) => apiRequest<ServiceRequest>(`/service/requests/${requestId}`),
+  nearest: (requestId: string) =>
+    apiRequest<{
+      requestId: string;
+      count: number;
+      engineers: { engineerUserId: string; distanceKm: number; availability: string; locationUpdatedAt: string }[];
+    }>(`/service/requests/${requestId}/nearest-engineers`),
+  assign: (requestId: string, engineerUserId: string) =>
+    apiRequest<ServiceRequest>(`/service/requests/${requestId}/assign`, {
+      method: "POST",
+      body: { engineerUserId },
+    }),
+  setStatus: (requestId: string, status: string, remarks?: string) =>
+    apiRequest<ServiceRequest>(`/service/requests/${requestId}/status`, {
+      method: "PATCH",
+      body: { status, remarks },
+    }),
+  plans: () => apiRequest<{ count: number; plans: AmcPlan[] }>("/billing/plans"),
+  createPlan: (body: {
+    name: string;
+    description?: string;
+    price: number;
+    durationMonths: number;
+    coverage?: string;
+  }) =>
+    apiRequest<AmcPlan>("/billing/plans", { method: "POST", body }),
+  updatePlan: (planId: string, body: Partial<Omit<AmcPlan, "planId" | "createdAt" | "updatedAt">>) =>
+    apiRequest<AmcPlan>(`/billing/plans/${planId}`, { method: "PATCH", body }),
+  prices: () => apiRequest<{ count: number; prices: ServicePrice[] }>("/billing/prices"),
+  createPrice: (body: { serviceType: string; price: number; description?: string }) =>
+    apiRequest<ServicePrice>("/billing/prices", { method: "POST", body }),
+  updatePrice: (priceId: string, body: Partial<{ serviceType: string; price: number; description: string; status: string }>) =>
+    apiRequest<ServicePrice>(`/billing/prices/${priceId}`, { method: "PATCH", body }),
+  amcRecords: () => apiRequest<{ count: number; records: AmcRecord[] }>("/billing/amc"),
+  createAmc: (body: {
+    oemCompanyId: string;
+    customerRef: string;
+    customerName: string;
+    siteRef?: string;
+    planId: string;
+    startDate: string;
+    endDate: string;
+    price: number;
+  }) => apiRequest<AmcRecord>("/billing/amc", { method: "POST", body }),
+  setAmcStatus: (recordId: string, status: string) =>
+    apiRequest<AmcRecord>(`/billing/amc/${recordId}/status`, { method: "PATCH", body: { status } }),
+  invoices: () => apiRequest<{ count: number; invoices: Invoice[] }>("/billing/invoices"),
+  invoice: (invoiceNumber: string) => apiRequest<Invoice>(`/billing/invoices/${invoiceNumber}`),
+  createInvoice: (body: {
+    oemCompanyId: string;
+    customerRef: string;
+    customerName: string;
+    serviceRequestId?: string;
+    amcRecordId?: string;
+    lineItemDescription: string;
+    amount: number;
+    tax: number;
+    totalAmount: number;
+    dueDate: string;
+  }) => apiRequest<Invoice>("/billing/invoices", { method: "POST", body }),
+  setInvoiceStatus: (invoiceNumber: string, paymentStatus: string) =>
+    apiRequest<Invoice>(`/billing/invoices/${invoiceNumber}/status`, { method: "PATCH", body: { paymentStatus } }),
+};
+
+export const oemApi = {
+  summary: () => apiRequest<OemSummary>("/service/dashboard/oem"),
+  overview: (page = 1, limit = 50) =>
+    apiRequest<Paged<RequestOverview>>(`/service/requests/overview?page=${page}&limit=${limit}`),
+  requests: (params: { status?: string; page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set("status", params.status);
+    query.set("page", String(params.page ?? 1));
+    query.set("limit", String(params.limit ?? 50));
+    return apiRequest<Paged<ServiceRequest>>(`/service/requests?${query}`);
+  },
+  createRequest: (body: {
+    customerName: string;
+    customerPhone: string;
+    customerEmail?: string;
+    inverterBrand: string;
+    inverterModel: string;
+    address: string;
+    city: string;
+    state: string;
+    pincode: string;
+    latitude?: number;
+    longitude?: number;
+    issueDescription: string;
+  }) => apiRequest<ServiceRequest>("/service/requests", { method: "POST", body }),
+  request: (requestId: string) => apiRequest<ServiceRequest>(`/service/requests/${requestId}`),
+  plans: () => apiRequest<{ count: number; plans: AmcPlan[] }>("/billing/plans"),
+  prices: () => apiRequest<{ count: number; prices: ServicePrice[] }>("/billing/prices"),
+  amcRecords: () => apiRequest<{ count: number; records: AmcRecord[] }>("/billing/amc"),
+  createAmc: (body: {
+    customerRef: string;
+    customerName: string;
+    siteRef?: string;
+    planId: string;
+    startDate: string;
+    endDate: string;
+    price: number;
+  }) => apiRequest<AmcRecord>("/billing/amc", { method: "POST", body }),
+  setAmcStatus: (recordId: string, status: string) =>
+    apiRequest<AmcRecord>(`/billing/amc/${recordId}/status`, { method: "PATCH", body: { status } }),
+  invoices: () => apiRequest<{ count: number; invoices: Invoice[] }>("/billing/invoices"),
+  invoice: (invoiceNumber: string) => apiRequest<Invoice>(`/billing/invoices/${invoiceNumber}`),
+  createInvoice: (body: {
+    customerRef: string;
+    customerName: string;
+    serviceRequestId?: string;
+    amcRecordId?: string;
+    lineItemDescription: string;
+    amount: number;
+    tax: number;
+    totalAmount: number;
+    dueDate: string;
+  }) => apiRequest<Invoice>("/billing/invoices", { method: "POST", body }),
+  setInvoiceStatus: (invoiceNumber: string, paymentStatus: string) =>
+    apiRequest<Invoice>(`/billing/invoices/${invoiceNumber}/status`, { method: "PATCH", body: { paymentStatus } }),
+};
+
+export const engineerApi = {
+  myJobs: () => apiRequest<{ count: number; jobs: ServiceRequest[] }>("/service/requests/my-jobs"),
+  job: (requestId: string) => apiRequest<ServiceRequest>(`/service/requests/${requestId}`),
+  updateStatus: (requestId: string, status: string, remarks?: string) =>
+    apiRequest<ServiceRequest>(`/service/requests/${requestId}/job-status`, {
+      method: "PATCH",
+      body: { status, remarks },
+    }),
+  submitReport: (
+    requestId: string,
+    body: {
+      diagnosis: string;
+      workPerformed: string;
+      partsReplaced?: string;
+      finalRemarks: string;
+      completionDetails: string;
+      photos?: { name: string; dataUrl: string }[];
+    },
+  ) => apiRequest<ServiceRequest>(`/service/requests/${requestId}/report`, { method: "PUT", body }),
+  myPresence: () => apiRequest<Presence>("/engineers/me/location").catch(() => null),
+  updateLocation: (latitude: number, longitude: number) =>
+    apiRequest<Presence>("/engineers/me/location", { method: "PATCH", body: { latitude, longitude } }),
+  updateAvailability: (availability: string) =>
+    apiRequest<Presence>("/engineers/me/availability", { method: "PATCH", body: { availability } }),
+};
+
+/** Public helpers (no token needed). */
+export const publicApi = {
+  health: () => apiRequest<{ status: string; service: string; time: string }>("/health", { public: true }),
+  repairCompanies: (params: { q?: string; city?: string; serviceMode?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.q) query.set("q", params.q);
+    if (params.city) query.set("city", params.city);
+    if (params.serviceMode) query.set("serviceMode", params.serviceMode);
+    return apiRequest<{ count: number; companies: unknown[] }>(`/repair-companies?${query}`, { public: true });
+  },
+};

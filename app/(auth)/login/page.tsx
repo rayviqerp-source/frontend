@@ -14,6 +14,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { useBackendSession } from "@/lib/backend-session";
 import { googleSignIn, loginWithPassword } from "@/lib/api";
 import { ROLE_LABELS } from "@/lib/constants";
 import { Button } from "@/components/ui/button";
@@ -71,6 +72,7 @@ const HIGHLIGHTS = [
 export default function LoginPage() {
   const router = useRouter();
   const { login, loginRemoteUser, state, toast, portalLogin, registerCustomer } = useStore();
+  const { signIn } = useBackendSession();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -184,6 +186,7 @@ export default function LoginPage() {
       /* Registered accounts are verified against MongoDB via the backend. */
       const session = await loginWithPassword(emailValue, password);
       if (session) {
+        signIn(session);
         const profile = session.user;
         const user = loginRemoteUser({
           email: profile.email ?? emailValue,
@@ -301,15 +304,15 @@ export default function LoginPage() {
 
             <form onSubmit={submit} className="mt-4 space-y-3.5">
               <Input
-                label="Work email"
-                type="email"
+                label="Work email or user ID"
+                type="text"
                 name="email"
-                autoComplete="email"
+                autoComplete="username"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 error={error || undefined}
-                placeholder="you@company.example"
+                placeholder="you@company.example or USR-06"
               />
               <Input
                 label="Password"

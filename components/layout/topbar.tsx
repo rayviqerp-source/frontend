@@ -14,6 +14,8 @@ import {
   UserRound,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { useBackendSession } from "@/lib/backend-session";
+import { clearWorkspaceSession } from "@/lib/api";
 import { ROLE_LABELS } from "@/lib/constants";
 import { initials, relativeTime } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +45,7 @@ export function Topbar() {
     markNotificationRead,
     toast,
   } = useStore();
+  const { signOut: backendSignOut } = useBackendSession();
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -282,9 +285,10 @@ export function Topbar() {
                 danger
                 onClick={() => {
                   close();
+                  clearWorkspaceSession();
+                  backendSignOut();
                   logout();
                   toast("Signed out", { tone: "info" });
-                  router.push("/login");
                 }}
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden /> Sign out

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { FileUpload, Input, Select } from "@/components/ui/form";
 import { Card, CardHeader } from "@/components/ui/card";
 import { useStore } from "@/lib/store";
+import { useBackendSession } from "@/lib/backend-session";
 import { REPAIR_SERVICE_MODES, REPAIR_SPECIALITIES, ROLE_LABELS } from "@/lib/constants";
 import { registerAccount, uploadCompanyLogo } from "@/lib/api";
 
@@ -23,6 +24,7 @@ const ROLE_OPTIONS = [
 export default function RegisterPage() {
   const router = useRouter();
   const { addRepairCompany, loginRemoteUser, toast } = useStore();
+  const { signIn } = useBackendSession();
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState("");
   const [form, setForm] = useState({
@@ -32,6 +34,7 @@ export default function RegisterPage() {
     phone: "",
     role: "oem_admin",
     password: "",
+    invitationToken: "",
     city: "",
     state: "",
     turnaround: "",
@@ -105,7 +108,11 @@ export default function RegisterPage() {
         phone: form.phone.trim(),
         city: form.city.trim() || undefined,
         state: form.state.trim() || undefined,
+        ...(form.role.startsWith("oem_")
+          ? { invitationToken: form.invitationToken.trim() }
+          : {}),
       });
+      signIn(session);
       /* Make the workspace role-based UI aware of the registered account. */
       const user = loginRemoteUser({
         email: form.email.trim(),
@@ -155,6 +162,19 @@ export default function RegisterPage() {
               options={ROLE_OPTIONS}
             />
           </div>
+
+          {form.role.startsWith("oem_") && (
+            <div className="rounded-xl border border-brand-100 bg-brand-50/40 p-4">
+              <Input
+                label="OEM invitation token"
+                hint="Required. Ask your OEM administrator for a single-use invitation."
+                value={form.invitationToken}
+                onChange={(e) => setForm({ ...form, invitationToken: e.target.value })}
+                placeholder="Paste the invitation token"
+                required
+              />
+            </div>
+          )}
 
           {isVendor && (
             <div className="space-y-4 rounded-xl border border-brand-100 bg-brand-50/40 p-4">

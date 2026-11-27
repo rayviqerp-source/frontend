@@ -59,6 +59,7 @@ export const OEM_NAV: NavSection[] = [
       { href: "/oem/products", label: "Products & Equipment", icon: Cpu, permission: "oem.products.view" },
       { href: "/amc", label: "AMC & Maintenance", icon: ClipboardList },
       { href: "/oem/analytics", label: "Analytics", icon: BarChart3, permission: "oem.analytics.view" },
+      { href: "/oem/service", label: "Service Console", icon: Wrench, match: ["/oem/service"] },
     ],
   },
 ];
@@ -73,6 +74,7 @@ export const ENGINEER_NAV: NavSection[] = [
       { href: "/engineer/reports", label: "Service Reports", icon: FileText, permission: "eng.reports.submit", match: ["/engineer/reports"] },
       { href: "/engineer/onboarding", label: "Onboarding", icon: BadgeCheck, permission: "eng.onboarding.submit" },
       { href: "/engineer/profile", label: "Profile & Performance", icon: UserSquare2, permission: "eng.profile.manage" },
+      { href: "/engineer/jobs", label: "My Jobs (Live)", icon: Wrench, match: ["/engineer/jobs"] },
     ],
   },
 ];
@@ -106,6 +108,7 @@ export const ADMIN_NAV: NavSection[] = [
       { href: "/admin/integrations", label: "Integrations", icon: Plug, permission: "admin.integrations.manage" },
       { href: "/admin/settings", label: "Platform Settings", icon: Settings, permission: "admin.settings.manage" },
       { href: "/admin/audit", label: "Audit Logs", icon: ListChecks, permission: "admin.audit.view" },
+      { href: "/admin/service", label: "Service Console", icon: Wrench, match: ["/admin/service"] },
     ],
   },
 ];

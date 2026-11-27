@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Suspense } from "react";
 import { StoreProvider } from "@/lib/store";
+import { BackendSessionProvider } from "@/lib/backend-session";
 import { Toaster } from "@/components/ui/toast";
 import { BottomNavShell } from "@/components/layout/bottom-nav-shell";
 import "./globals.css";
@@ -34,11 +35,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     >
       <body className="min-h-full bg-canvas text-ink">
         <StoreProvider>
-          {children}
-          <Toaster />
-          <Suspense fallback={null}>
-            <BottomNavShell />
-          </Suspense>
+          <BackendSessionProvider>
+            {children}
+            <Toaster />
+            <Suspense fallback={null}>
+              <BottomNavShell />
+            </Suspense>
+          </BackendSessionProvider>
         </StoreProvider>
       </body>
     </html>
