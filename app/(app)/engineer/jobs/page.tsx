@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useBackendSession } from "@/lib/backend-session";
 import { useBackendQuery } from "@/lib/use-backend";
+import { useStore } from "@/lib/store";
+import { useEngineerTickets } from "@/lib/session";
 import {
   engineerApi,
   type Presence,
@@ -23,6 +25,11 @@ import { ENGINEER_WORKFLOW, statusLabel, statusTone } from "@/lib/service-status
 export default function EngineerJobsPage() {
   const { role, ready, subject } = useBackendSession();
   const { run, loading, error, setError } = useBackendQuery();
+  const { effectiveRole } = useStore();
+  /* Role switcher (preview) does not change the JWT — fall back to demo data. */
+  const previewEngineer = effectiveRole === "engineer" && role !== "engineer";
+  const { engineer: demoEngineer, active: demoActive } = useEngineerTickets();
+  const { state } = useStore();
   const [jobs, setJobs] = useState<ServiceRequest[]>([]);
   const [presence, setPresence] = useState<Presence | null>(null);
   const [selected, setSelected] = useState<ServiceRequest | null>(null);
@@ -40,20 +47,38 @@ export default function EngineerJobsPage() {
   const [photos, setPhotos] = useState<{ name: string; dataUrl: string }[]>([]);
 
   const load = useCallback(async () => {
+    if (previewEngineer) {
+      // Demo role switcher: backend JWT is not an engineer, so show the
+      // locally seeded tickets for the previewed engineer instead.
+      setJobs(
+        demoActive.map((t) => ({
+          requestId: t.ref,
+          customerName: state.customers.find((c) => c.id === t.customerId)?.name ?? "—",
+          city: t.location?.city ?? "—",
+          status: t.status,
+        })) as unknown as ServiceRequest[],
+      );
+      setPresence(
+        demoEngineer
+          ? ({ engineerUserId: demoEngineer.id, availability: demoEngineer.availability } as Presence)
+          : null,
+      );
+      return;
+    }
     const [j, p] = await Promise.all([
       run(() => engineerApi.myJobs()),
       run(() => engineerApi.myPresence()),
     ]);
     if (j) setJobs(j.jobs);
     if (p) setPresence(p);
-  }, [run]);
+  }, [run, previewEngineer, demoActive, demoEngineer, state.customers]);
 
   useEffect(() => {
-    if (ready && role === "engineer") {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- initial backend data fetch on console mount
+    if (ready && (role === "engineer" || previewEngineer)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- initial data fetch on console mount
       void load();
     }
-  }, [ready, role, load]);
+  }, [ready, role, previewEngineer, load]);
 
   const openJob = async (requestId: string) => {
     const doc = await run(() => engineerApi.job(requestId));
@@ -61,7 +86,7 @@ export default function EngineerJobsPage() {
   };
 
   if (!ready) return <LoadingScreen label="Preparing your jobs…" />;
-  if (role !== "engineer") {
+  if (role !== "engineer" && !previewEngineer) {
     return <ErrorState title="Engineer access required" description="This workspace is available to field engineers only." />;
   }
 

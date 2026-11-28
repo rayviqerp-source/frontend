@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useBackendSession } from "@/lib/backend-session";
 import { useBackendQuery } from "@/lib/use-backend";
+import { useStore } from "@/lib/store";
 import {
   oemApi,
   type AmcPlan,
@@ -31,6 +32,11 @@ type TabKey = "overview" | "requests" | "billing";
 export default function OemServiceConsolePage() {
   const { role, oemCompanyId, ready } = useBackendSession();
   const { run, loading, error, setError } = useBackendQuery();
+  const { state, effectiveRole } = useStore();
+  /* Role switcher (preview) does not change the JWT — use demo data instead. */
+  const previewOem =
+    ["oem_admin", "oem_service_manager", "oem_service_executive"].includes(effectiveRole) &&
+    role !== "oem";
   const [tab, setTab] = useState<TabKey>("overview");
   const [summary, setSummary] = useState<OemSummary | null>(null);
   const [overview, setOverview] = useState<RequestOverview[]>([]);
@@ -78,6 +84,44 @@ export default function OemServiceConsolePage() {
   });
 
   const load = useCallback(async () => {
+    if (previewOem) {
+      // Demo role switcher — backend JWT is not OEM, so show locally seeded
+      // requests for the company instead of calling the scoped APIs.
+      const company = state.partners.find((p) => p.id === "SP-01") ?? null;
+      const requests = state.repairRequests.filter((r) => r.companyId === "SP-01");
+      setOverview(
+        requests.map((r) => ({
+          requestId: r.ref,
+          customerName: state.customers.find((c) => c.id === r.customerId)?.name ?? "—",
+          city: r.contact.city,
+          inverterBrand: r.inverter.brand,
+          inverterModel: r.inverter.model ?? "",
+          status: r.status,
+          assignedEngineerId: null,
+          createdAt: r.createdAt,
+          updatedAt: r.updatedAt,
+        })) as RequestOverview[],
+      );
+      setRequests([]);
+      const byStatus: Record<string, number> = {};
+      requests.forEach((r) => (byStatus[r.status] = (byStatus[r.status] ?? 0) + 1));
+      setSummary({
+        oemCompanyId: "SP-01",
+        totalRequests: requests.length,
+        requestsByStatus: byStatus,
+        activeRequests: requests.filter((r) => !["completed", "closed", "rejected"].includes(r.status)).length,
+        completedRequests: requests.filter((r) => r.status === "completed").length,
+        unableToCompleteRequests: 0,
+        assignedJobs: 0,
+        unassignedRequests: requests.length,
+      } as OemSummary);
+      setPlans([]);
+      setPrices([]);
+      setAmcs([]);
+      setInvoices([]);
+      void company;
+      return;
+    }
     const [s, o, r, pl, pr, amc, inv] = await Promise.all([
       run(() => oemApi.summary()),
       run(() => oemApi.overview(1, 50)),
@@ -94,14 +138,14 @@ export default function OemServiceConsolePage() {
     if (pr) setPrices(pr.prices);
     if (amc) setAmcs(amc.records);
     if (inv) setInvoices(inv.invoices);
-  }, [run]);
+  }, [run, previewOem, state]);
 
   useEffect(() => {
-    if (ready && role === "oem") {
+    if (ready && (role === "oem" || previewOem)) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- initial backend data fetch on console mount
       void load();
     }
-  }, [ready, role, load]);
+  }, [ready, role, previewOem, load]);
 
   const openRequest = async (requestId: string) => {
     const doc = await run(() => oemApi.request(requestId));
@@ -109,7 +153,7 @@ export default function OemServiceConsolePage() {
   };
 
   if (!ready) return <LoadingScreen label="Preparing service console…" />;
-  if (role !== "oem") {
+  if (role !== "oem" && !previewOem) {
     return <ErrorState title="OEM access required" description="This console is available to OEM partner accounts only." />;
   }
 

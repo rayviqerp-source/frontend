@@ -55,6 +55,10 @@ export default function NewTicketPage() {
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) =>
     setForm((f) => ({ ...f, [k]: v }));
 
+  const { state } = useStore();
+  const sitesRef = state.sites;
+  const equipmentRef = state.equipment;
+
   const sitesForCustomer = state_sitesForCustomer(form.customerId);
   const equipmentForSite = state_equipmentForSite(form.siteId);
 
@@ -64,10 +68,6 @@ export default function NewTicketPage() {
   function state_equipmentForSite(siteId: string) {
     return equipmentRef.filter((e) => e.siteId === siteId);
   }
-
-  const { state } = useStore();
-  const sitesRef = state.sites;
-  const equipmentRef = state.equipment;
 
   const selectedSite = state.sites.find((s) => s.id === form.siteId);
   const selectedCustomer = state.customers.find((c) => c.id === form.customerId);
@@ -194,11 +194,10 @@ export default function NewTicketPage() {
               <Select
                 label="Site"
                 required
-                placeholder={form.customerId ? "Select site…" : "Choose customer first"}
+                placeholder="Select site…"
                 value={form.siteId}
                 onChange={(e) => set("siteId", e.target.value)}
-                disabled={!form.customerId}
-                options={sitesForCustomer.map((s) => ({
+                options={(form.customerId ? sitesForCustomer : state.sites).map((s) => ({
                   value: s.id,
                   label: `${s.name} (${s.city})`,
                 }))}
