@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { LoadingScreen } from "@/components/ui/states";
 import { Sidebar } from "@/components/layout/sidebar";
 import { Topbar } from "@/components/layout/topbar";
+import AiCopilot from "@/components/assistant/ai-copilot";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -45,6 +46,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           RAYVIQ demo · Simulated service data — no real emails, SMS, payments or warranty decisions.
         </footer>
       </div>
+      {/* Floating, role-aware AI Copilot — authenticated dashboards only. */}
+      <AiCopilot />
     </div>
   );
 }

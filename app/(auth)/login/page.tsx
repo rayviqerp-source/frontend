@@ -227,10 +227,30 @@ export default function LoginPage() {
     router.push("/dashboard");
   };
 
-  const quickSignIn = (userId: string) => {
+  const quickSignIn = async (userId: string) => {
     const user = state.users.find((u) => u.id === userId);
     if (!user) return;
-    login(userId);
+    setLoading(true);
+    try {
+      /* Demo identities (USR-04..07) issue a real JWT with an empty password. */
+      const session = await loginWithPassword(userId, "");
+      if (session) {
+        signIn(session);
+        loginRemoteUser({
+          email: session.user.email ?? user.email,
+          name: session.user.name,
+          platformRole: session.user.platformRole ?? user.role,
+          company: session.user.company,
+        });
+      } else {
+        /* No backend persona for this account (e.g. USR-01..03) — demo only. */
+        login(userId);
+      }
+    } catch {
+      login(userId);
+    } finally {
+      setLoading(false);
+    }
     toast(`Signed in as ${ROLE_LABELS[user.role]}`, { tone: "info" });
     router.push("/dashboard");
   };

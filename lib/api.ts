@@ -231,6 +231,50 @@ export async function sendAssistantMessage(input: {
   return data.reply;
 }
 
+/** Authenticated copilot message — role and data context come from the JWT. */
+export async function askCopilot(input: {
+  message: string;
+  history: { role: "user" | "assistant"; text: string }[];
+}): Promise<{ reply: string; role: string }> {
+  // A stale tab can lose the access token while keeping a valid refresh token.
+  if (!getAccessToken()) await refreshAccessToken();
+  return apiRequest<{ reply: string; role: string }>("/assistant/ask", {
+    method: "POST",
+    body: input,
+  });
+}
+
+/* ---------------- AI Copilot conversations ---------------- */
+
+export interface CopilotMessage {
+  id?: string;
+  role: "user" | "assistant";
+  text: string;
+  at: string;
+}
+
+export interface Conversation {
+  conversationId: string;
+  title: string;
+  messages: CopilotMessage[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const conversationApi = {
+  list: () => apiRequest<{ count: number; conversations: Conversation[] }>("/conversations"),
+  get: (id: string) => apiRequest<Conversation>(`/conversations/${encodeURIComponent(id)}`),
+  create: (title: string) =>
+    apiRequest<Conversation>("/conversations", { method: "POST", body: { title } }),
+  append: (id: string, messages: { role: "user" | "assistant"; text: string }[]) =>
+    apiRequest<Conversation>(`/conversations/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: { messages },
+    }),
+  remove: (id: string) =>
+    apiRequest<{ ok: boolean }>(`/conversations/${encodeURIComponent(id)}`, { method: "DELETE" }),
+};
+
 /* ---------------- Domain types ---------------- */
 
 export interface TimelineEvent {
