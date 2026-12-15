@@ -66,7 +66,11 @@ type GoogleIdentity = {
 function afterAuthPath() {
   const next = new URLSearchParams(window.location.search).get("next");
   if (!next) return "/client";
-  return next.startsWith("/client") || next.startsWith("/marketplace") ? next : "/client";
+  return next.startsWith("/client") ||
+    next.startsWith("/marketplace") ||
+    next.startsWith("/customer-portal")
+    ? next
+    : "/client";
 }
 
 /**

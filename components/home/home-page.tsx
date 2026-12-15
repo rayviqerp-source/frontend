@@ -207,7 +207,7 @@ export function HomePage() {
                   href="/client/login"
                   className="rounded-lg border border-line-strong bg-surface px-3.5 py-2 text-[13px] font-medium text-ink transition-colors hover:bg-surface-alt"
                 >
-                  Client app
+                  Customer login
                 </Link>
                 <Link
                   href="/login"
@@ -296,6 +296,16 @@ export function HomePage() {
                     {term}
                   </button>
                 ))}
+              </div>
+
+              <div className="mt-6 flex flex-wrap items-center gap-3">
+                <Link
+                  href={clientSignedIn ? "/client" : "/client/login"}
+                  className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-[13px] font-semibold text-ink transition-colors hover:bg-white/90"
+                >
+                  {clientSignedIn ? "Open customer app" : "Customer login"}
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+                </Link>
               </div>
             </div>
 

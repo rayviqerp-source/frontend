@@ -87,9 +87,9 @@ export default function BookEngineerPage() {
       <div className="mx-auto max-w-3xl">
         <EmptyState
           icon={<UserRound className="h-5 w-5" />}
-          title="Start a portal session first"
-          description="Booking is available inside the customer portal. Pick a customer identity to preview their booking experience."
-          action={<Link href="/customer-portal"><Button>Open customer portal</Button></Link>}
+          title="Customer login required"
+          description="Sign in as a customer to book an engineer. You will return to this booking after signing in."
+          action={<Link href="/client/login?next=/customer-portal/book"><Button>Customer login</Button></Link>}
         />
       </div>
     );
