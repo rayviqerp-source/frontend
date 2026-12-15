@@ -40,15 +40,11 @@ type GoogleIdentity = {
   };
 };
 
+/* Workspace (partner) demo sign-ins: one vendor, one engineer, one admin. */
 const DEMO_ACCOUNTS = [
-  { id: "USR-01", email: "priya@voltrix.example", password: "demo1234" },
-  { id: "USR-02", email: "rohan@voltrix.example", password: "demo1234" },
-  { id: "USR-03", email: "ananya@voltrix.example", password: "demo1234" },
-  { id: "USR-04", email: "vikram@sunce.example", password: "demo1234" },
   { id: "USR-05", email: "neha@sunce.example", password: "demo1234" },
+  { id: "USR-04", email: "vikram@sunce.example", password: "demo1234" },
   { id: "USR-06", email: "arjun@rayviq.example", password: "demo1234" },
-  { id: "USR-07", email: "kavita@rayviq.example", password: "demo1234" },
-  { id: "USR-08", email: "sameer@rayviq.example", password: "demo1234" },
 ];
 
 const HIGHLIGHTS = [

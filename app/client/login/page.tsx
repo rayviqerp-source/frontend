@@ -569,7 +569,7 @@ export default function ClientLoginPage() {
           </p>
 
           <div className="mt-2.5 flex gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-2 sm:gap-1.5 sm:overflow-visible sm:pb-0">
-            {state.customers.slice(0, 6).map((c, i) => (
+            {state.customers.slice(0, 1).map((c, i) => (
               <button
                 key={c.id}
                 type="button"
