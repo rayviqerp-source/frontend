@@ -5,31 +5,23 @@ import {
   Building2,
   CalendarClock,
   ClipboardList,
-  Cpu,
   FileCheck2,
   FileText,
   Gauge,
-  Layers,
-  LayoutDashboard,
   ListChecks,
   Mail,
   MapPinned,
-  Network,
-  Package,
-  Plug,
-  Receipt,
   Search,
   Settings,
   ShieldCheck,
-  Sparkles,
-  Store,
   Ticket,
-  Users,
   UserPlus,
   UserSquare2,
+  Users,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
+import type { AccountType } from "@/lib/account";
 import type { Permission } from "@/lib/permissions";
 
 export interface NavItem {
@@ -37,104 +29,101 @@ export interface NavItem {
   label: string;
   icon: LucideIcon;
   permission?: Permission;
-  /** Match nested routes for active state. */
+  /** Match nested routes for the active state. */
   match?: string[];
 }
 
 export interface NavSection {
-  title?: string;
+  title: string;
   items: NavItem[];
 }
 
-export const OEM_NAV: NavSection[] = [
-  {
-    items: [
-      { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, permission: "oem.dashboard" },
-      { href: "/oem/tickets", label: "Tickets", icon: Ticket, permission: "oem.tickets.view", match: ["/oem/tickets"] },
-      { href: "/oem/engineers", label: "Engineer Network", icon: Wrench, permission: "oem.assignment.assign" },
-      { href: "/oem/reports", label: "Service Reports", icon: FileCheck2, permission: "oem.reports.review", match: ["/oem/reports"] },
-      { href: "/oem/customers", label: "Customers", icon: Users, permission: "oem.customers.view" },
-      { href: "/oem/sites", label: "Sites", icon: MapPinned, permission: "oem.customers.view" },
-      { href: "/oem/products", label: "Products & Equipment", icon: Cpu, permission: "oem.products.view" },
-      { href: "/amc", label: "AMC & Maintenance", icon: ClipboardList },
-      { href: "/oem/analytics", label: "Analytics", icon: BarChart3, permission: "oem.analytics.view" },
-      { href: "/oem/service", label: "Service Console", icon: Wrench, match: ["/oem/service"] },
-    ],
-  },
-];
+/**
+ * One clean navigation per account type. Every entry points to an existing
+ * page; `permission` hides tools a role cannot use. There is deliberately no
+ * customer / role-switch entry here — customers use the /client app and demo
+ * account switching lives on the sign-in screen.
+ */
+export const NAV_SECTIONS: Record<AccountType, NavSection[]> = {
+  /* ---------------------------------------------------------------- */
+  /* OEM / Vendor — one workspace, no duplicate dashboards             */
+  /* ---------------------------------------------------------------- */
+  oem: [
+    {
+      title: "Workspace",
+      items: [
+        { href: "/dashboard", label: "Dashboard", icon: Gauge },
+        { href: "/oem/tickets", label: "Service requests", icon: Ticket, permission: "oem.tickets.view", match: ["/oem/tickets"] },
+        { href: "/oem/reports", label: "Service reports", icon: FileCheck2, permission: "oem.reports.review", match: ["/oem/reports"] },
+        /* Vendor-only tools — hidden from OEM roles by permissions. */
+        { href: "/vendor/assignments", label: "Assignment workflow", icon: ListChecks, permission: "eng.requests.view", match: ["/vendor/assignments"] },
+        { href: "/vendor/repair-requests", label: "Repair requests", icon: Wrench, permission: "repair.requests.view", match: ["/vendor/repair-requests"] },
+        { href: "/vendor/engineers", label: "My team", icon: Users, permission: "eng.onboarding.submit", match: ["/vendor/engineers"] },
+        { href: "/vendor/onboarding", label: "Onboard engineer", icon: UserPlus, permission: "eng.onboarding.submit" },
+      ],
+    },
+    {
+      title: "Installed base",
+      items: [
+        { href: "/oem/customers", label: "Customers", icon: Users, permission: "oem.customers.view", match: ["/oem/customers"] },
+        { href: "/oem/sites", label: "Sites", icon: MapPinned, permission: "oem.customers.view" },
+        { href: "/amc", label: "AMC & maintenance", icon: ClipboardList, match: ["/amc"] },
+      ],
+    },
+    {
+      title: "General",
+      items: [
+        { href: "/search", label: "Search", icon: Search, permission: "shared.search" },
+        { href: "/notifications", label: "Notifications", icon: Mail, permission: "shared.notifications" },
+        { href: "/settings", label: "Settings", icon: Settings, permission: "shared.settings" },
+      ],
+    },
+  ],
 
-export const ENGINEER_NAV: NavSection[] = [
-  {
-    items: [
-      { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, permission: "eng.dashboard" },
-      { href: "/engineer/requests", label: "Available Requests", icon: Sparkles, permission: "eng.requests.view", match: ["/engineer/requests"] },
-      { href: "/engineer/assignments", label: "My Assignments", icon: ListChecks, permission: "eng.requests.view", match: ["/engineer/assignments"] },
-      { href: "/engineer/visits", label: "Visits", icon: CalendarClock, permission: "eng.visits.manage", match: ["/engineer/visits"] },
-      { href: "/engineer/reports", label: "Service Reports", icon: FileText, permission: "eng.reports.submit", match: ["/engineer/reports"] },
-      { href: "/engineer/onboarding", label: "Onboarding", icon: BadgeCheck, permission: "eng.onboarding.submit" },
-      { href: "/engineer/profile", label: "Profile & Performance", icon: UserSquare2, permission: "eng.profile.manage" },
-      { href: "/engineer/jobs", label: "My Jobs (Live)", icon: Wrench, match: ["/engineer/jobs"] },
-    ],
-  },
-];
+  /* ---------------------------------------------------------------- */
+  /* Engineer — only their own work                                    */
+  /* ---------------------------------------------------------------- */
+  engineer: [
+    {
+      title: "My work",
+      items: [
+        { href: "/dashboard", label: "Dashboard", icon: Gauge },
+        { href: "/engineer/requests", label: "Available requests", icon: ClipboardList, permission: "eng.requests.view", match: ["/engineer/requests"] },
+        { href: "/engineer/assignments", label: "My assignments", icon: ListChecks, permission: "eng.requests.view", match: ["/engineer/assignments"] },
+        { href: "/engineer/visits", label: "Visits", icon: CalendarClock, permission: "eng.visits.manage", match: ["/engineer/visits"] },
+        { href: "/engineer/reports", label: "Service reports", icon: FileText, permission: "eng.reports.submit", match: ["/engineer/reports"] },
+        { href: "/engineer/jobs", label: "Live jobs console", icon: Activity, match: ["/engineer/jobs"] },
+        { href: "/engineer/availability", label: "Availability", icon: Gauge, match: ["/engineer/availability"] },
+      ],
+    },
+    {
+      title: "Account",
+      items: [
+        { href: "/engineer/earnings", label: "Earnings & performance", icon: BarChart3, match: ["/engineer/earnings"] },
+        { href: "/engineer/onboarding", label: "Get verified", icon: BadgeCheck, permission: "eng.onboarding.submit" },
+        { href: "/engineer/profile", label: "My profile", icon: UserSquare2, permission: "eng.profile.manage" },
+        { href: "/notifications", label: "Notifications", icon: Mail, permission: "shared.notifications" },
+        { href: "/settings", label: "Settings", icon: Settings, permission: "shared.settings" },
+      ],
+    },
+  ],
 
-/** OEM / Vendor workspace tools (same business category as OEM). */
-export const VENDOR_NAV: NavSection[] = [
-  {
-    title: "OEM / Vendor tools",
-    items: [
-      { href: "/vendor", label: "OEM / Vendor Dashboard", icon: LayoutDashboard, permission: "eng.dashboard" },
-      { href: "/vendor/engineers", label: "My Engineers", icon: Users, permission: "eng.onboarding.submit", match: ["/vendor/engineers"] },
-      { href: "/vendor/onboarding", label: "Onboard Engineer", icon: UserPlus, permission: "eng.onboarding.submit" },
-      { href: "/vendor/assignments", label: "Assignment Workflow", icon: ListChecks, permission: "eng.requests.view", match: ["/vendor/assignments"] },
-      { href: "/vendor/repair-requests", label: "Repair Requests", icon: Wrench, permission: "repair.requests.view", match: ["/vendor/repair-requests"] },
-    ],
-  },
-];
+  /* ---------------------------------------------------------------- */
+  /* RAYVIQ Super Admin — platform control centre                      */
+  /* ---------------------------------------------------------------- */
+  admin: [
+    {
+      title: "Operations",
+      items: [
+        { href: "/dashboard", label: "Dashboard", icon: Gauge },
+        { href: "/admin/engineers", label: "Engineer approvals", icon: ShieldCheck, permission: "admin.engineers.verify", match: ["/admin/engineers"] },
+        { href: "/admin/oems", label: "OEM partners", icon: Building2, permission: "admin.oems.manage", match: ["/admin/oems"] },
+        { href: "/admin/service", label: "Service requests", icon: Wrench, match: ["/admin/service"] },
+      ],
+    },
+  ],
 
-export const ADMIN_NAV: NavSection[] = [
-  {
-    items: [
-      { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, permission: "admin.dashboard" },
-      { href: "/admin/oems", label: "OEM Organisations", icon: Building2, permission: "admin.oems.manage" },
-      { href: "/admin/engineers", label: "Engineer Verification", icon: ShieldCheck, permission: "admin.engineers.verify", match: ["/admin/engineers"] },
-      { href: "/admin/tickets", label: "Platform Tickets", icon: Ticket, permission: "admin.tickets.view" },
-      { href: "/admin/repair-requests", label: "Repair Requests", icon: Wrench, permission: "admin.repair.view", match: ["/admin/repair-requests"] },
-      { href: "/admin/operations", label: "Assignment Operations", icon: Activity, permission: "admin.operations.intervene" },
-      { href: "/admin/amc", label: "AMC Operations", icon: ClipboardList, permission: "admin.amc.manage" },
-      { href: "/admin/network", label: "Service Network", icon: Network, permission: "admin.network.view" },
-      { href: "/admin/subscriptions", label: "Commercial & Billing", icon: Receipt, permission: "admin.commercial.manage" },
-      { href: "/admin/integrations", label: "Integrations", icon: Plug, permission: "admin.integrations.manage" },
-      { href: "/admin/settings", label: "Platform Settings", icon: Settings, permission: "admin.settings.manage" },
-      { href: "/admin/audit", label: "Audit Logs", icon: ListChecks, permission: "admin.audit.view" },
-      { href: "/admin/service", label: "Service Console", icon: Wrench, match: ["/admin/service"] },
-    ],
-  },
-];
-
-export const SHARED_NAV: NavSection[] = [
-  {
-    title: "Workspace",
-    items: [
-      { href: "/marketplace", label: "Technician Marketplace", icon: Store, match: ["/marketplace"] },
-      { href: "/search", label: "Global Search", icon: Search, permission: "shared.search" },
-      { href: "/notifications", label: "Notifications", icon: Mail, permission: "shared.notifications" },
-      { href: "/customer-portal", label: "Customer Portal (demo)", icon: Layers },
-      { href: "/settings", label: "Settings", icon: Settings, permission: "shared.settings" },
-    ],
-  },
-];
-
-export const DEMO_USERS = [
-  { id: "USR-01", label: "OEM Admin", sub: "Priya · Voltrix" },
-  { id: "USR-02", label: "OEM Service Manager", sub: "Rohan · Voltrix" },
-  { id: "USR-03", label: "OEM Service Executive", sub: "Ananya · Voltrix" },
-  { id: "USR-04", label: "Engineer", sub: "Vikram · Sunce" },
-  { id: "USR-05", label: "Partner Manager", sub: "Neha · Sunce" },
-  { id: "USR-06", label: "Super Admin", sub: "Arjun · RAYVIQ" },
-  { id: "USR-07", label: "Operations Manager", sub: "Kavita · RAYVIQ" },
-  { id: "USR-08", label: "Support Executive", sub: "Sameer · RAYVIQ" },
-] as const;
-
-export const DASHBOARD_ICON = Gauge;
-export const PRODUCT_ICON = Package;
+  /* The customer interface is the standalone /client app (header +
+     bottom navigation); the workspace sidebar never renders for them. */
+  customer: [],
+};

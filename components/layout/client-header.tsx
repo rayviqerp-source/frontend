@@ -2,17 +2,20 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useIsomorphicLayoutEffect } from "@/lib/use-isomorphic-layout-effect";
 import { BrandLogo } from "@/components/brand/logo";
 import { useStore } from "@/lib/store";
 import { useActiveCustomer } from "@/lib/session";
-import { cn, initials } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { PersonPhoto } from "@/components/ui/person-photo";
 
 /* Desktop header links — mobile uses the bottom tab bar instead. */
 const CLIENT_LINKS = [
-  { href: "/client", label: "Home" },
-  { href: "/client/bookings", label: "Bookings" },
-  { href: "/marketplace", label: "Experts" },
+  { href: "/client", label: "Overview" },
+  { href: "/marketplace", label: "Find Engineers" },
+  { href: "/client/bookings", label: "My Bookings" },
+  { href: "/client/repairs", label: "Service History" },
 ];
 
 /**
@@ -37,8 +40,7 @@ export function ClientHeader() {
    * the first client render is always the skeleton the server rendered.
    */
   const [mounted, setMounted] = useState(false);
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time mount flag, same pattern as the store's localStorage hydration
-  useEffect(() => setMounted(true), []);
+  useIsomorphicLayoutEffect(() => setMounted(true), []);
 
   const customer = useActiveCustomer();
   const signedIn = ready && customer !== null;
@@ -80,12 +82,13 @@ export function ClientHeader() {
               className="flex items-center gap-2 rounded-full border border-line bg-surface py-1 pl-1 pr-3 shadow-card transition-colors hover:border-brand-300"
               aria-label="Open my profile"
             >
-              <span
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-600 text-[12px] font-bold text-white"
-                aria-hidden
-              >
-                {initials(customer.name)}
-              </span>
+              <PersonPhoto
+                id={customer.id}
+                name={customer.name}
+                src={customer.photoUrl}
+                className="h-8 w-8 rounded-full text-[12px]"
+                backgroundColor="#2554e0"
+              />
               <span className="text-[13px] font-semibold text-ink">{customer.name.split(" ")[0]}</span>
             </Link>
           </div>

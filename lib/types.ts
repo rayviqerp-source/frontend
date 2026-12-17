@@ -37,6 +37,8 @@ export interface DemoUser {
   phone?: string;
   designation?: string;
   avatarColor: string;
+  /** Profile photo uploaded by the user (data URL or hosted URL). */
+  photoUrl?: string;
   createdAt: string;
 }
 
@@ -63,6 +65,9 @@ export interface Oem {
   productCategories: string[];
   goLiveDate: string;
   logoColor: string;
+  /** Company logo / banner uploaded from the gallery (data URL or hosted URL). */
+  logoUrl?: string;
+  bannerUrl?: string;
   createdAt: string;
 }
 
@@ -120,6 +125,8 @@ export interface Engineer {
   productExpertise: string[];
   /** Engineer-chosen card banner artwork ("" = auto from product expertise). */
   cardArt?: string;
+  /** Profile photo uploaded by the engineer (data URL or hosted URL). */
+  photoUrl?: string;
   certifications: string[];
   experienceYears: number;
   languages: string[];
@@ -165,6 +172,8 @@ export interface Customer {
   city: string;
   state: string;
   pincode: string;
+  /** Profile photo uploaded by the customer (data URL or hosted URL). */
+  photoUrl?: string;
   createdAt: string;
 }
 
@@ -525,6 +534,10 @@ export interface AmcContract {
   };
   notes?: string;
   createdAt: string;
+  /** Set when the OEM submits the contract for RAYVIQ platform oversight. */
+  sharedWithAdmin?: boolean;
+  /** Display name of the user who created the contract. */
+  createdBy?: string;
 }
 
 export interface MaintenanceVisit {

@@ -13,6 +13,7 @@ import {
   Plus,
 } from "lucide-react";
 import { useStore, useMyOemId } from "@/lib/store";
+import { NewContractModal } from "@/components/amc/new-contract-modal";
 import { formatDate, isOverdue } from "@/lib/utils";
 import { PageHeader, Card, CardHeader, StatCard } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -44,9 +45,10 @@ const MAINT_TONE: Record<string, "gray" | "blue" | "cyan" | "amber" | "green" | 
 };
 
 export default function AmcPage() {
-  const { state, toast } = useStore();
+  const { state } = useStore();
   const oemId = useMyOemId();
   const [tab, setTab] = useState("contracts");
+  const [newContractOpen, setNewContractOpen] = useState(false);
 
   const contracts = useMemo(
     () => (oemId ? state.amcContracts.filter((c) => c.oemId === oemId) : state.amcContracts),
@@ -68,15 +70,16 @@ export default function AmcPage() {
         title="AMC & preventive maintenance"
         description="Annual maintenance contracts, coverage terms and scheduled preventive visits. AMC execution states mirror the platform's maintenance lifecycle."
         actions={
-          <Button
-            onClick={() => toast("Contract creation opens a guided form in the full build", {
-              description: "Demo: contracts are seeded. Backend endpoint: POST /amc/contracts.",
-              tone: "info",
-            })}
-          >
+          <Button onClick={() => setNewContractOpen(true)}>
             <Plus className="h-4 w-4" /> New contract
           </Button>
         }
+      />
+
+      <NewContractModal
+        open={newContractOpen}
+        onClose={() => setNewContractOpen(false)}
+        oemId={oemId}
       />
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -103,7 +106,8 @@ export default function AmcPage() {
             <EmptyState
               icon={<ClipboardList className="h-5 w-5" />}
               title="No AMC contracts"
-              description="Contracts for your organisation will appear here."
+              description="Create your first contract to start tracking coverage and preventive visits."
+              action={<Button onClick={() => setNewContractOpen(true)}><Plus className="h-4 w-4" /> New contract</Button>}
             />
           )}
           {contracts.map((c) => {

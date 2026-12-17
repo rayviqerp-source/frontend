@@ -22,6 +22,7 @@ import { formatDate, initials } from "@/lib/utils";
 import { Card, CardHeader, PageHeader, StatCard } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ImageUploadField } from "@/components/ui/image-upload";
 import { EmptyState } from "@/components/ui/states";
 
 /**
@@ -62,10 +63,10 @@ const BOTTOM_ACTIONS = [
     description: "Review and sign off field service reports.",
   },
   {
-    href: "/oem/analytics",
+    href: "/dashboard",
     icon: BarChart3,
-    label: "Analytics",
-    description: "Network performance and SLA trends.",
+    label: "Dashboard & analytics",
+    description: "Service performance, SLA and demand trends — all in one view.",
   },
   {
     href: "/oem/customers",
@@ -82,7 +83,7 @@ const BOTTOM_ACTIONS = [
 ];
 
 export default function OemProfilePage() {
-  const { state, currentUser, effectiveRole } = useStore();
+  const { state, currentUser, effectiveRole, updateOem, toast } = useStore();
 
   if (!currentUser) return null;
 
@@ -125,11 +126,16 @@ export default function OemProfilePage() {
       <Card className="mb-4 p-5">
         <div className="flex flex-wrap items-center gap-4">
           <span
-            className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl text-base font-bold text-white"
+            className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl text-base font-bold text-white"
             style={{ backgroundColor: oem.logoColor }}
             aria-hidden
           >
-            {oem.shortName}
+            {oem.logoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element -- locally uploaded demo logo
+              <img src={oem.logoUrl} alt="" className="h-full w-full object-cover" />
+            ) : (
+              oem.shortName
+            )}
           </span>
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-center gap-2 text-lg font-semibold tracking-tight text-ink">
@@ -159,6 +165,42 @@ export default function OemProfilePage() {
             Subscription · {oem.subscriptionStatus.replace(/_/g, " ")}
           </Badge>
         </div>
+      </Card>
+
+      {/* Company branding — uploaded from the gallery */}
+      <Card className="mb-4 p-5">
+        <CardHeader
+          title="Branding"
+          description="Upload your company logo and a banner from your gallery. They are stored locally for this demo."
+        />
+        <div className="mt-3 grid gap-5 sm:grid-cols-2">
+          <ImageUploadField
+            label="Company logo"
+            hint="Shown next to your company name."
+            value={oem.logoUrl}
+            aspect="square"
+            onChange={(url) => {
+              updateOem(oem.id, { logoUrl: url });
+              toast(url ? "Company logo updated" : "Company logo removed");
+            }}
+          />
+          <ImageUploadField
+            label="Company banner"
+            hint="Shown at the top of your company profile."
+            value={oem.bannerUrl}
+            aspect="banner"
+            onChange={(url) => {
+              updateOem(oem.id, { bannerUrl: url });
+              toast(url ? "Company banner updated" : "Company banner removed");
+            }}
+          />
+        </div>
+        {oem.bannerUrl && (
+          <div className="mt-4 h-24 overflow-hidden rounded-xl border border-line">
+            {/* eslint-disable-next-line @next/next/no-img-element -- locally uploaded demo banner */}
+            <img src={oem.bannerUrl} alt={`${oem.name} banner`} className="h-full w-full object-cover" />
+          </div>
+        )}
       </Card>
 
       {/* Plan stats */}

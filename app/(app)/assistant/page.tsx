@@ -103,7 +103,7 @@ const RULES: { test: RegExp; answer: string; suggestions?: string[] }[] = [
   {
     test: /roles?|permission|access|rbac/i,
     answer:
-      "Eight demo roles: OEM Admin, OEM Service Manager, OEM Service Executive, Engineer, Partner Manager, RAYVIQ Super Admin, Operations Manager and Support Executive. Use the role switcher in the top bar to explore each. Note: client-side permissions are for demonstration — real enforcement belongs on the server.",
+      "RAYVIQ has four account types: Customer, Engineer, OEM / Vendor and RAYVIQ Super Admin. Legacy team roles (service manager, executive, operations, support) sit inside those account types. Sign in with the matching demo account on the sign-in page to explore each. Client-side permissions are for demonstration — real enforcement belongs on the server.",
     suggestions: ["Show the ticket lifecycle", "How does report review work?"],
   },
   {

@@ -299,9 +299,13 @@ export interface RepairReport {
   updatedAt: string;
 }
 
+export type ServicePriority = "low" | "medium" | "high" | "critical";
+export type EquipmentType = "inverter" | "battery" | "solar_system" | "other";
+
 export interface ServiceRequest {
   requestId: string;
   oemCompanyId: string;
+  oemCompanyName?: string | null;
   customerName: string;
   customerPhone: string;
   customerEmail?: string;
@@ -315,6 +319,10 @@ export interface ServiceRequest {
   longitude?: number;
   issueDescription: string;
   attachments: string[];
+  equipmentType?: EquipmentType;
+  priority?: ServicePriority;
+  requiredSkills?: string[];
+  preferredServiceDate?: string | null;
   status: string;
   timeline: TimelineEvent[];
   createdBy: string;
@@ -341,10 +349,91 @@ export interface RequestOverview {
   inverterBrand: string;
   inverterModel: string;
   status: string;
+  priority?: ServicePriority;
+  oemCompanyName?: string | null;
   assignedEngineerId: string | null;
   assignedEngineerName?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** Engineer onboarding profile reviewed by the Super Admin. */
+export interface EngineerProfileView {
+  engineerUserId: string;
+  fullName: string;
+  phone: string;
+  email?: string;
+  photoUrl?: string;
+  experienceYears: number;
+  city: string;
+  state: string;
+  pincode?: string;
+  skills: string[];
+  brandsServiced: string[];
+  productExpertise: string[];
+  serviceRadiusKm: number;
+  maxConcurrentJobs: number;
+  documents: { type: string; name: string; url: string; uploadedAt: string }[];
+  verificationStatus:
+    | "unverified"
+    | "pending"
+    | "more_info_required"
+    | "verified"
+    | "rejected"
+    | "suspended";
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  reviewedBy?: string;
+  reviewRemarks?: string;
+  rating: number;
+  completedJobs: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type EngineerReviewDecision =
+  | "approved"
+  | "rejected"
+  | "more_info"
+  | "suspended"
+  | "reinstated";
+
+/** Ranked matching result (skills / availability / workload / distance). */
+export interface RecommendedEngineer {
+  engineerUserId: string;
+  score: number;
+  skillMatch: "matched" | "no_match" | "unknown";
+  matchedSkills: string[];
+  distanceKm: number | null;
+  distanceAvailable: boolean;
+  cityMatch: boolean;
+  radiusKm: number;
+  withinRadius: boolean;
+  availability: "available" | "busy" | "offline";
+  locationUpdatedAt: string | null;
+  activeJobs: number;
+  maxConcurrentJobs: number;
+  atCapacity: boolean;
+  verificationStatus: string;
+  reasons: string[];
+}
+
+/** Distance-search result enriched with the engineer's identity and load. */
+export interface NearestEngineer {
+  engineerUserId: string;
+  distanceKm: number;
+  availability: string;
+  locationUpdatedAt: string;
+  name: string;
+  city: string | null;
+  state: string | null;
+  skills: string[];
+  brandsServiced: string[];
+  rating: number;
+  completedJobs: number;
+  verificationStatus: string;
+  activeJobs: number;
+  maxConcurrentJobs: number;
 }
 
 export interface Paged<T> {
@@ -368,6 +457,32 @@ export interface AdminSummary {
   offlineEngineers: number;
   totalCompletedJobs: number;
   totalUnableToCompleteJobs: number;
+  pendingEngineerApprovals?: number;
+  pendingServiceRequests?: number;
+  pendingEngineers?: {
+    engineerUserId: string;
+    fullName: string;
+    city: string;
+    state: string;
+    skills: string[];
+    submittedAt: string | null;
+    verificationStatus: string;
+  }[];
+  attentionRequests?: {
+    requestId: string;
+    oemCompanyId: string;
+    oemCompanyName: string | null;
+    customerName: string;
+    city: string;
+    state: string;
+    issueDescription: string;
+    equipmentType: string;
+    priority: string;
+    status: string;
+    assignedEngineerId: string | null;
+    assignedEngineerName: string | null;
+    createdAt: string;
+  }[];
 }
 
 export interface OemSummary {
@@ -385,6 +500,18 @@ export interface OemCompany {
   companyId: string;
   name: string;
   status: string;
+  verificationStatus?: "pending" | "approved" | "rejected" | "suspended";
+  verificationRemarks?: string;
+  verifiedAt?: string | null;
+  verifiedBy?: string;
+  contactPerson?: string;
+  email?: string;
+  phone?: string;
+  city?: string;
+  state?: string;
+  gstNumber?: string;
+  businessDetails?: string;
+  documents?: { type: string; name: string; url: string; uploadedAt: string }[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -460,9 +587,39 @@ export interface Invoice {
 
 export const adminApi = {
   summary: () => apiRequest<AdminSummary>("/service/dashboard/admin"),
-  companies: () => apiRequest<{ count: number; companies: OemCompany[] }>("/oem-companies"),
-  createCompany: (name: string) =>
-    apiRequest<OemCompany>("/oem-companies", { method: "POST", body: { name } }),
+  companies: (params: { verificationStatus?: string; q?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.verificationStatus) query.set("verificationStatus", params.verificationStatus);
+    if (params.q) query.set("q", params.q);
+    const suffix = query.toString();
+    return apiRequest<{ count: number; companies: OemCompany[] }>(`/oem-companies${suffix ? `?${suffix}` : ""}`);
+  },
+  company: (companyId: string) => apiRequest<OemCompany>(`/oem-companies/${companyId}`),
+  createCompany: (
+    input:
+      | string
+      | {
+          name: string;
+          contactPerson?: string;
+          email?: string;
+          phone?: string;
+          city?: string;
+          state?: string;
+          gstNumber?: string;
+          businessDetails?: string;
+        },
+  ) =>
+    apiRequest<OemCompany>("/oem-companies", {
+      method: "POST",
+      body: typeof input === "string" ? { name: input } : input,
+    }),
+  updateCompany: (companyId: string, body: Partial<Omit<OemCompany, "companyId" | "createdAt" | "updatedAt">>) =>
+    apiRequest<OemCompany>(`/oem-companies/${companyId}`, { method: "PATCH", body }),
+  verifyCompany: (companyId: string, decision: "approved" | "rejected" | "suspended", remarks?: string) =>
+    apiRequest<OemCompany>(`/oem-companies/${companyId}/verification`, {
+      method: "PATCH",
+      body: { decision, remarks },
+    }),
   renameCompany: (companyId: string, name: string) =>
     apiRequest<OemCompany>(`/oem-companies/${companyId}/name`, { method: "PATCH", body: { name } }),
   invite: (companyId: string, email: string, role: string) =>
@@ -473,24 +630,57 @@ export const adminApi = {
   locations: () => apiRequest<{ count: number; engineers: Presence[] }>("/engineers/locations"),
   overview: (page = 1, limit = 50) =>
     apiRequest<Paged<RequestOverview>>(`/service/requests/overview?page=${page}&limit=${limit}`),
-  requests: (params: { status?: string; page?: number; limit?: number } = {}) => {
+  requests: (params: { status?: string; priority?: string; page?: number; limit?: number } = {}) => {
     const query = new URLSearchParams();
     if (params.status) query.set("status", params.status);
+    if (params.priority) query.set("priority", params.priority);
     query.set("page", String(params.page ?? 1));
     query.set("limit", String(params.limit ?? 50));
     return apiRequest<Paged<ServiceRequest>>(`/service/requests?${query}`);
   },
   request: (requestId: string) => apiRequest<ServiceRequest>(`/service/requests/${requestId}`),
-  nearest: (requestId: string) =>
-    apiRequest<{
-      requestId: string;
-      count: number;
-      engineers: { engineerUserId: string; distanceKm: number; availability: string; locationUpdatedAt: string }[];
-    }>(`/service/requests/${requestId}/nearest-engineers`),
+  nearest: (requestId: string, params: { verifiedOnly?: boolean } = {}) =>
+    apiRequest<{ requestId: string; count: number; engineers: NearestEngineer[] }>(
+      `/service/requests/${requestId}/nearest-engineers${params.verifiedOnly ? "?verifiedOnly=true" : ""}`,
+    ),
+  recommended: (requestId: string, params: { limit?: number; verifiedOnly?: boolean; skills?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.limit) query.set("limit", String(params.limit));
+    if (params.verifiedOnly) query.set("verifiedOnly", "true");
+    if (params.skills) query.set("skills", params.skills);
+    const suffix = query.toString();
+    return apiRequest<{ requestId: string; count: number; engineers: RecommendedEngineer[] }>(
+      `/service/requests/${requestId}/recommended-engineers${suffix ? `?${suffix}` : ""}`,
+    );
+  },
   assign: (requestId: string, engineerUserId: string) =>
     apiRequest<ServiceRequest>(`/service/requests/${requestId}/assign`, {
       method: "POST",
       body: { engineerUserId },
+    }),
+  engineerProfiles: (params: { verificationStatus?: string; page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.verificationStatus) query.set("verificationStatus", params.verificationStatus);
+    query.set("page", String(params.page ?? 1));
+    query.set("limit", String(params.limit ?? 100));
+    return apiRequest<{
+      count: number;
+      total: number;
+      page: number;
+      totalPages: number;
+      profiles: EngineerProfileView[];
+    }>(`/engineer-profiles?${query}`);
+  },
+  engineerProfile: (engineerUserId: string) =>
+    apiRequest<EngineerProfileView>(`/engineer-profiles/${encodeURIComponent(engineerUserId)}`),
+  reviewEngineer: (
+    engineerUserId: string,
+    decision: EngineerReviewDecision,
+    remarks?: string,
+  ) =>
+    apiRequest<EngineerProfileView>(`/engineer-profiles/${encodeURIComponent(engineerUserId)}/review`, {
+      method: "POST",
+      body: { decision, remarks },
     }),
   setStatus: (requestId: string, status: string, remarks?: string) =>
     apiRequest<ServiceRequest>(`/service/requests/${requestId}/status`, {

@@ -33,6 +33,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader, PageHeader, StatCard } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
 import { Input, Select } from "@/components/ui/form";
+import { ImageUploadField } from "@/components/ui/image-upload";
+import { PersonPhoto } from "@/components/ui/person-photo";
 import { InverterBackdrop } from "@/components/ui/inverter-backdrop";
 import { ProgressBar } from "@/components/charts";
 import { Table, TBody, Td, THead, Tr } from "@/components/ui/table";
@@ -52,6 +54,12 @@ interface ProfileForm {
   serviceRadiusKm: number;
   availability: Engineer["availability"];
   maxLoad: number;
+  /* Comma-separated strings — converted to arrays when saved. */
+  skills: string;
+  certifications: string;
+  productExpertise: string;
+  languages: string;
+  experienceYears: number;
 }
 
 export default function EngineerProfilePage() {
@@ -87,6 +95,9 @@ export default function EngineerProfilePage() {
   const documentsMissing = engineer.documents.filter((d) => d.status === "pending" || d.status === "missing" || d.status === "rejected");
   const loadPct = Math.round((engineer.currentLoad / Math.max(engineer.maxLoad, 1)) * 100);
 
+  const splitList = (value: string) =>
+    value.split(",").map((v) => v.trim()).filter(Boolean);
+
   const openEdit = () =>
     setForm({
       name: engineer.name,
@@ -99,6 +110,11 @@ export default function EngineerProfilePage() {
       serviceRadiusKm: engineer.serviceRadiusKm,
       availability: engineer.availability,
       maxLoad: engineer.maxLoad,
+      skills: engineer.skills.join(", "),
+      certifications: engineer.certifications.join(", "),
+      productExpertise: engineer.productExpertise.join(", "),
+      languages: engineer.languages.join(", "),
+      experienceYears: engineer.experienceYears,
     });
 
   const save = () => {
@@ -107,7 +123,16 @@ export default function EngineerProfilePage() {
       toast("Name, phone and city are required", { tone: "error" });
       return;
     }
-    updateEngineer(engineer.id, { ...form, name: form.name.trim(), phone: form.phone.trim(), city: form.city.trim() });
+    updateEngineer(engineer.id, {
+      ...form,
+      name: form.name.trim(),
+      phone: form.phone.trim(),
+      city: form.city.trim(),
+      skills: splitList(form.skills),
+      certifications: splitList(form.certifications),
+      productExpertise: splitList(form.productExpertise),
+      languages: splitList(form.languages),
+    });
     setForm(null);
     toast("Profile updated", { description: "Changes are stored locally for this demo." });
   };
@@ -140,6 +165,13 @@ export default function EngineerProfilePage() {
       <PageHeader
         title={
           <span className="flex flex-wrap items-center gap-2">
+            <PersonPhoto
+              id={engineer.id}
+              name={engineer.name}
+              src={engineer.photoUrl}
+              className="h-8 w-8 rounded-full"
+              backgroundColor="#2554e0"
+            />
             {engineer.name}
             <VerificationBadge status={engineer.verification} />
             <Badge tone={engineer.availability === "available" ? "green" : engineer.availability === "busy" ? "amber" : "gray"} dot>
@@ -244,7 +276,18 @@ export default function EngineerProfilePage() {
 
         <div className="space-y-4">
           <Card>
-            <CardHeader title="Contact & service area" />
+            <CardHeader
+              title="Contact & service area"
+              action={
+                <button
+                  type="button"
+                  onClick={openEdit}
+                  className="inline-flex items-center gap-1 text-[12px] font-medium text-brand-700 hover:underline"
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit
+                </button>
+              }
+            />
             <dl className="space-y-3 text-[13px]">
               <div><dt className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">Phone</dt><dd className="mt-0.5 flex items-center gap-1.5 text-ink-soft"><Phone className="h-3.5 w-3.5" aria-hidden /> {engineer.phone}</dd></div>
               <div><dt className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">Email</dt><dd className="mt-0.5 break-all text-ink-soft">{engineer.email}</dd></div>
@@ -256,7 +299,18 @@ export default function EngineerProfilePage() {
           </Card>
 
           <Card>
-            <CardHeader title="Skills & certifications" />
+            <CardHeader
+              title="Skills & certifications"
+              action={
+                <button
+                  type="button"
+                  onClick={openEdit}
+                  className="inline-flex items-center gap-1 text-[12px] font-medium text-brand-700 hover:underline"
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden /> Edit
+                </button>
+              }
+            />
             <div className="space-y-3">
               <div>
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">Skills</p>
@@ -274,6 +328,27 @@ export default function EngineerProfilePage() {
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-faint">Languages</p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">{engineer.languages.map((l) => <Badge key={l} tone="gray">{l}</Badge>)}</div>
               </div>
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Profile photo"
+              description="Upload a photo from your gallery. It appears on your marketplace card, in the customer app and across your workspace."
+            />
+            <div className="p-4 sm:p-5">
+              <ImageUploadField
+                label="Photo"
+                hint="Pick an image from your gallery — saved immediately for this demo."
+                value={engineer.photoUrl}
+                aspect="square"
+                onChange={(url) => {
+                  updateEngineer(engineer.id, { photoUrl: url });
+                  toast(url ? "Profile photo updated" : "Profile photo removed", {
+                    description: "Stored locally for this demo.",
+                  });
+                }}
+              />
             </div>
           </Card>
 
@@ -313,14 +388,15 @@ export default function EngineerProfilePage() {
                 );
               })}
             </div>
-            <Input
-              label="Custom image URL (optional)"
-              value={effectiveCardArt.startsWith("http") ? effectiveCardArt : ""}
-              onChange={(e) => setCardArt(e.target.value)}
-              placeholder="https://example.com/my-inverter.jpg"
-              hint="Link your own artwork to replace the preset illustrations."
-              className="mt-3"
-            />
+            <div className="mt-3">
+              <ImageUploadField
+                label="Upload your own banner"
+                hint="Choose an image from your gallery — it replaces the preset artwork behind your photo."
+                value={effectiveCardArt.startsWith("data:") ? effectiveCardArt : undefined}
+                onChange={(url) => setCardArt(url ?? "")}
+                aspect="banner"
+              />
+            </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button onClick={saveCardArt} disabled={cardArt === null}>Save background</Button>
               {cardArt !== null && (
@@ -381,6 +457,11 @@ export default function EngineerProfilePage() {
               options={[{ value: "available", label: "Available" }, { value: "busy", label: "Busy" }, { value: "offline", label: "Offline" }]}
             />
             <Input label="Maximum concurrent jobs" type="number" min={1} value={form.maxLoad} onChange={(e) => setForm({ ...form, maxLoad: Number(e.target.value) })} hint="Used by the assignment recommendations." />
+            <Input label="Experience (years)" type="number" min={0} value={form.experienceYears} onChange={(e) => setForm({ ...form, experienceYears: Number(e.target.value) })} />
+            <Input label="Skills" value={form.skills} onChange={(e) => setForm({ ...form, skills: e.target.value })} hint="Comma separated, e.g. Diagnostics, Inverter repair" className="sm:col-span-2" />
+            <Input label="Certifications" value={form.certifications} onChange={(e) => setForm({ ...form, certifications: e.target.value })} hint="Comma separated" className="sm:col-span-2" />
+            <Input label="Product expertise" value={form.productExpertise} onChange={(e) => setForm({ ...form, productExpertise: e.target.value })} hint="Comma separated, e.g. string inverter, hybrid inverter" className="sm:col-span-2" />
+            <Input label="Languages" value={form.languages} onChange={(e) => setForm({ ...form, languages: e.target.value })} hint="Comma separated, e.g. Hindi, English" className="sm:col-span-2" />
           </div>
         )}
       </Modal>

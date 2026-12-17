@@ -6,10 +6,10 @@ import { useState } from "react";
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { can } from "@/lib/permissions";
-import { ROLE_PORTAL } from "@/lib/constants";
+import { accountTypeForRole } from "@/lib/account";
 import { cn } from "@/lib/utils";
 import { BrandLogo } from "@/components/brand/logo";
-import { ADMIN_NAV, ENGINEER_NAV, OEM_NAV, SHARED_NAV, VENDOR_NAV } from "./nav-config";
+import { NAV_SECTIONS } from "./nav-config";
 
 function Logo({ compact }: { compact?: boolean }) {
   return (
@@ -25,41 +25,32 @@ function Logo({ compact }: { compact?: boolean }) {
 function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
   const { effectiveRole } = useStore();
-  const portal = ROLE_PORTAL[effectiveRole];
-  const portalNav = portal === "oem" ? OEM_NAV : portal === "engineer" ? ENGINEER_NAV : ADMIN_NAV;
-  // OEM and Vendor are one business category. Show both tool sets under a
-  // single section; `can()` below still hides items a role cannot use.
-  const isOemVendor = effectiveRole.startsWith("oem_") || effectiveRole === "partner_manager";
-  const oemVendorSection = {
-    title: "OEM / Vendor Portal",
-    items: [...OEM_NAV, ...VENDOR_NAV].flatMap((section) => section.items),
-  };
-  const sections = [
-    ...(isOemVendor ? [oemVendorSection] : portalNav),
-    ...(isOemVendor && effectiveRole === "partner_manager" ? ENGINEER_NAV : []),
-    ...SHARED_NAV,
-  ];
+  const account = accountTypeForRole(effectiveRole);
+  const sections = NAV_SECTIONS[account];
 
   const isActive = (href: string, match?: string[]) => {
     if (href === "/dashboard") return pathname === "/dashboard" || pathname === "/";
-    if (href === "/vendor") return pathname === "/vendor";
     if (match?.length) return match.some((m) => pathname.startsWith(m));
     return pathname === href || pathname.startsWith(href + "/");
   };
 
   return (
-    <nav className="flex-1 space-y-4 overflow-y-auto px-3 py-4" aria-label="Main">
-      {sections.map((section, i) => (
-        <div key={section.title ?? i}>
-          {section.title && !collapsed && (
-            <p className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
-              {section.title}
-            </p>
-          )}
-          <ul className="space-y-1">
-            {section.items
-              .filter((item) => !item.permission || can(effectiveRole, item.permission))
-              .map((item) => {
+    <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Main">
+      {sections.map((section) => {
+        const items = section.items.filter(
+          (item) => !item.permission || can(effectiveRole, item.permission),
+        );
+        if (items.length === 0) return null;
+        return (
+          <div key={section.title}>
+            {!collapsed && (
+              <p className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+                {section.title}
+              </p>
+            )}
+            {collapsed && <div className="mx-2 mb-2 border-t border-line" aria-hidden />}
+            <ul className="space-y-1">
+              {items.map((item) => {
                 const active = isActive(item.href, item.match);
                 const Icon = item.icon;
                 return (
@@ -89,36 +80,11 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
                   </li>
                 );
               })}
-          </ul>
-        </div>
-      ))}
+            </ul>
+          </div>
+        );
+      })}
     </nav>
-  );
-}
-
-function SidebarFooter({ collapsed }: { collapsed: boolean }) {
-  const { state, effectiveRole } = useStore();
-  const uid = state.currentUserId ?? "USR-08";
-  const unread = state.notifications.filter((n) => !n.readBy.includes(uid)).length;
-  return (
-    <div
-      className={cn(
-        "border-t border-line px-3 py-3 text-[11px] leading-4 text-ink-faint",
-        collapsed && "px-2 text-center",
-      )}
-    >
-      {collapsed ? (
-        <span className="mx-auto block h-2 w-2 rounded-full bg-accent-500" title={`${unread} unread`} />
-      ) : (
-        <>
-          <p className="font-medium text-ink-muted">Demo environment</p>
-          <p className="mt-0.5">
-            Role: {effectiveRole.replace(/_/g, " ")} · {unread} unread
-          </p>
-          <p className="mt-1 text-ink-faint/80">Mock data — no real backend connected.</p>
-        </>
-      )}
-    </div>
   );
 }
 
@@ -126,41 +92,37 @@ export function Sidebar() {
   const [collapsed, setCollapsed] = useState(false);
 
   return (
-    <>
-      {/* Desktop */}
-      <aside
-        className={cn(
-          "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 lg:flex",
-          collapsed ? "w-16" : "w-64",
+    <aside
+      className={cn(
+        "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-line bg-surface transition-[width] duration-200 lg:flex",
+        collapsed ? "w-16" : "w-60",
+      )}
+    >
+      <div className="flex h-14 items-center justify-between border-b border-line px-3">
+        <Logo compact={collapsed} />
+        {!collapsed && (
+          <button
+            type="button"
+            onClick={() => setCollapsed(true)}
+            aria-label="Collapse sidebar"
+            className="rounded-md p-1.5 text-ink-faint transition-colors hover:bg-surface-alt hover:text-ink"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
         )}
-      >
-        <div className="flex h-14 items-center justify-between border-b border-line px-3">
-          <Logo compact={collapsed} />
-          {!collapsed && (
-            <button
-              type="button"
-              onClick={() => setCollapsed(true)}
-              aria-label="Collapse sidebar"
-              className="rounded-md p-1.5 text-ink-faint transition-colors hover:bg-surface-alt hover:text-ink"
-            >
-              <PanelLeftClose className="h-4 w-4" />
-            </button>
-          )}
-          {collapsed && (
-            <button
-              type="button"
-              onClick={() => setCollapsed(false)}
-              aria-label="Expand sidebar"
-              className="absolute -right-3 top-16 z-10 flex h-6 w-6 items-center justify-center rounded-full border border-line bg-surface text-ink-faint shadow-card hover:text-ink"
-            >
-              <PanelLeftOpen className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-        <NavList collapsed={collapsed} />
-        <SidebarFooter collapsed={collapsed} />
-      </aside>
-    </>
+        {collapsed && (
+          <button
+            type="button"
+            onClick={() => setCollapsed(false)}
+            aria-label="Expand sidebar"
+            className="absolute -right-3 top-16 z-10 flex h-6 w-6 items-center justify-center rounded-full border border-line bg-surface text-ink-faint shadow-card hover:text-ink"
+          >
+            <PanelLeftOpen className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+      <NavList collapsed={collapsed} />
+    </aside>
   );
 }
 

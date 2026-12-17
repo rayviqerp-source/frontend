@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ApiError,
@@ -13,6 +13,7 @@ import {
   type JwtClaims,
   type WorkspaceSession,
 } from "@/lib/api";
+import { useIsomorphicLayoutEffect } from "@/lib/use-isomorphic-layout-effect";
 
 type BackendRole = JwtClaims["role"] | null;
 
@@ -41,7 +42,7 @@ export function BackendSessionProvider({ children }: { children: React.ReactNode
     setClaims(token ? decodeToken(token) : null);
   }, []);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time hydration of the JWT session from localStorage
     sync();
     setReady(true);

@@ -13,7 +13,9 @@ import {
   FileText,
   MapPin,
   Phone,
+  Printer,
   RefreshCw,
+  Share2,
   ShieldCheck,
   Wrench,
 } from "lucide-react";
@@ -49,7 +51,7 @@ function maintenanceTone(status: string) {
 export default function AmcDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const { state, toast } = useStore();
+  const { state, toast, shareAmcContract } = useStore();
   const [tab, setTab] = useState<TabKey>("overview");
   const [expandedVisit, setExpandedVisit] = useState<string | null>(null);
 
@@ -122,6 +124,55 @@ export default function AmcDetailPage() {
     toast("Contract summary downloaded", { description: "A CSV summary was generated locally for this demo." });
   };
 
+  /** Exports the real contract record as a readable agreement document. */
+  const downloadContractDocument = () => {
+    const lines = [
+      "RAYVIQ — ANNUAL MAINTENANCE CONTRACT",
+      `Reference: ${contract.ref}`,
+      `Plan: ${contract.planName}`,
+      `Status: ${AMC_STATUS_LABELS[contract.status]}`,
+      "",
+      `OEM: ${state.oems.find((o) => o.id === contract.oemId)?.name ?? contract.oemId}`,
+      `Customer: ${customer?.name ?? "—"}`,
+      `Site: ${site?.name ?? "—"}, ${site?.city ?? ""}`,
+      `Term: ${formatDate(contract.startsOn)} to ${formatDate(contract.endsOn)}`,
+      `Service frequency: ${contract.serviceFrequency.replace(/_/g, " ")}`,
+      `Response SLA: ${contract.coverage.responseHours} hours`,
+      `Created by: ${contract.createdBy ?? "—"}`,
+      "",
+      "1. SCOPE OF COVERAGE",
+      ...[
+        { on: contract.coverage.preventiveVisits, text: "Preventive maintenance visits" },
+        { on: contract.coverage.breakdownVisits, text: "Breakdown visits" },
+        { on: contract.coverage.labourIncluded, text: "Labour included" },
+        { on: contract.coverage.travelIncluded, text: "Travel included" },
+      ].map((i) => `${i.on ? "[x]" : "[ ]"} ${i.text}`),
+      `Spare parts: ${contract.coverage.spareParts}`,
+      "",
+      "2. COVERED EQUIPMENT",
+      ...(equipment.length
+        ? equipment.map((e) => `- ${e.model} | ${e.serialNumber} | ${e.capacityKw} kW`)
+        : ["- None listed"]),
+      "",
+      "3. TERMS & SPECIAL CONDITIONS",
+      contract.notes || "No additional special terms were recorded.",
+      "",
+      "4. GOVERNANCE",
+      "Warranty approval, repair authorisation and replacement decisions remain with the OEM.",
+      `Shared with RAYVIQ admin: ${contract.sharedWithAdmin ? "Yes" : "No"}`,
+      "",
+      `Generated: ${formatDateTime(contract.createdAt)}`,
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `amc-agreement-${contract.ref.replace(/[^A-Za-z0-9]+/g, "-")}.txt`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast("Agreement downloaded");
+  };
+
   const tabs: { key: TabKey; label: string; count?: number; icon: ReactNode }[] = [
     { key: "overview", label: "Overview", icon: <ClipboardList className="h-3.5 w-3.5" /> },
     { key: "coverage", label: "Coverage", icon: <ShieldCheck className="h-3.5 w-3.5" /> },
@@ -137,6 +188,9 @@ export default function AmcDetailPage() {
           <span className="flex flex-wrap items-center gap-2">
             <span className="font-mono">{contract.ref}</span>
             <Badge tone={amcTone(contract.status)} dot>{AMC_STATUS_LABELS[contract.status]}</Badge>
+            {contract.sharedWithAdmin && (
+              <Badge tone="blue" dot>Shared with RAYVIQ admin</Badge>
+            )}
           </span>
         }
         description={`${contract.planName} · ${customer?.name ?? "Customer"} · ${site?.name ?? "Site"} · ${formatDate(contract.startsOn)} to ${formatDate(contract.endsOn)}`}
@@ -146,6 +200,11 @@ export default function AmcDetailPage() {
             <Link href="/amc">
               <Button variant="outline"><ArrowLeft className="h-4 w-4" aria-hidden /> Back</Button>
             </Link>
+            {!contract.sharedWithAdmin && (
+              <Button variant="outline" onClick={() => shareAmcContract(contract.id)}>
+                <Share2 className="h-4 w-4" aria-hidden /> Share with admin
+              </Button>
+            )}
             <Button variant="outline" onClick={() => toast("Renewal reminder queued", { description: "Demo only — no email or WhatsApp message is actually sent." })}>
               <RefreshCw className="h-4 w-4" aria-hidden /> Send renewal reminder
             </Button>
@@ -405,31 +464,107 @@ export default function AmcDetailPage() {
         )}
 
         {tab === "documents" && (
-          <div className="p-5">
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              {[
-                { name: "Signed AMC agreement.pdf", meta: "Contract · 1.2 MB" },
-                { name: "Site survey report.pdf", meta: "Site · 860 KB" },
-                { name: "Preventive checklist template.pdf", meta: "Template · 240 KB" },
-                { name: "Renewal quotation draft.pdf", meta: "Commercial · 310 KB" },
-              ].map((f) => (
-                <div key={f.name} className="flex items-center gap-3 rounded-xl border border-line px-3.5 py-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-surface-alt text-ink-muted">
-                    <FileText className="h-4 w-4" aria-hidden />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium text-ink">{f.name}</span>
-                    <span className="block text-[11px] text-ink-faint">{f.meta}</span>
-                  </span>
-                  <Button size="sm" variant="ghost" onClick={() => toast("Document preview unavailable in demo", { description: "No real file is stored for this contract." })} aria-label={`Download ${f.name}`}>
-                    <Download className="h-3.5 w-3.5" aria-hidden />
-                  </Button>
-                </div>
-              ))}
+          <div className="space-y-4 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-ink">AMC agreement · {contract.ref}</h3>
+                <p className="mt-0.5 text-[12px] text-ink-muted">
+                  Generated from the live contract record. Shared with RAYVIQ platform admin.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" onClick={() => window.print()}>
+                  <Printer className="h-4 w-4" aria-hidden /> Print / save PDF
+                </Button>
+                <Button variant="outline" onClick={downloadContractDocument}>
+                  <Download className="h-4 w-4" aria-hidden /> Download agreement (.txt)
+                </Button>
+              </div>
             </div>
-            <div className="mt-4 flex justify-end">
+
+            <article
+              id="amc-contract-document"
+              className="rounded-xl border border-line bg-surface p-5 text-[13px] leading-6 text-ink-soft sm:p-7"
+            >
+              <div className="border-b border-line pb-4">
+                <p className="text-[11px] font-semibold uppercase tracking-widest text-ink-faint">
+                  RAYVIQ · Annual maintenance contract
+                </p>
+                <h4 className="mt-1 text-lg font-semibold text-ink">{contract.planName}</h4>
+                <p className="font-mono text-[12px] text-brand-700">{contract.ref}</p>
+              </div>
+
+              <dl className="mt-4 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+                <Fact label="OEM" value={state.oems.find((o) => o.id === contract.oemId)?.name ?? contract.oemId} />
+                <Fact label="Customer" value={customer?.name ?? "—"} />
+                <Fact label="Site" value={`${site?.name ?? "—"} · ${site?.city ?? ""}`} />
+                <Fact label="Contract term" value={`${formatDate(contract.startsOn)} to ${formatDate(contract.endsOn)}`} />
+                <Fact label="Service frequency" value={contract.serviceFrequency.replace(/_/g, " ")} capitalize />
+                <Fact label="Response SLA" value={`${contract.coverage.responseHours} hours`} />
+                <Fact label="Status" value={AMC_STATUS_LABELS[contract.status]} />
+                <Fact label="Created by" value={contract.createdBy ?? "—"} />
+              </dl>
+
+              <section className="mt-5">
+                <h4 className="text-[13px] font-semibold text-ink">1. Scope of coverage</h4>
+                <ul className="mt-2 space-y-1.5">
+                  {[
+                    { on: contract.coverage.preventiveVisits, text: "Preventive maintenance visits as per the service frequency" },
+                    { on: contract.coverage.breakdownVisits, text: "Breakdown response and diagnosis visits" },
+                    { on: contract.coverage.labourIncluded, text: "Labour charges included" },
+                    { on: contract.coverage.travelIncluded, text: "Travel and logistics included" },
+                  ].map((item) => (
+                    <li key={item.text} className="flex gap-2">
+                      <span className={item.on ? "text-success-600" : "text-ink-faint"}>{item.on ? "✓" : "✗"}</span>
+                      <span className={item.on ? "text-ink-soft" : "text-ink-faint line-through"}>{item.text}</span>
+                    </li>
+                  ))}
+                  <li className="flex gap-2">
+                    <span className="text-brand-600">•</span>
+                    <span>Spare parts: {contract.coverage.spareParts}</span>
+                  </li>
+                </ul>
+              </section>
+
+              <section className="mt-5">
+                <h4 className="text-[13px] font-semibold text-ink">2. Covered equipment</h4>
+                {equipment.length === 0 ? (
+                  <p className="mt-1 text-ink-muted">No specific equipment was listed on this contract.</p>
+                ) : (
+                  <ul className="mt-2 space-y-1">
+                    {equipment.map((e) => (
+                      <li key={e.id} className="flex flex-wrap gap-x-2 text-[12px]">
+                        <span className="font-medium text-ink">{e.model}</span>
+                        <span className="text-ink-faint">{e.serialNumber} · {PRODUCT_CATEGORY_LABELS[e.category] ?? e.category} · {e.capacityKw} kW</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              <section className="mt-5">
+                <h4 className="text-[13px] font-semibold text-ink">3. Terms & special conditions</h4>
+                <p className="mt-1 text-ink-muted">
+                  {contract.notes || "No additional special terms were recorded on this contract."}
+                </p>
+              </section>
+
+              <section className="mt-5">
+                <h4 className="text-[13px] font-semibold text-ink">4. Governance</h4>
+                <p className="mt-1 text-ink-muted">
+                  Warranty approval, repair authorisation and replacement decisions remain with the OEM.
+                  This agreement is shared with RAYVIQ Super Admin for platform oversight.
+                </p>
+              </section>
+
+              <p className="mt-6 border-t border-line pt-3 text-[11px] text-ink-faint">
+                Generated {formatDateTime(contract.createdAt)} · {contract.sharedWithAdmin ? "Shared with RAYVIQ admin" : "Not yet shared with RAYVIQ admin"}
+              </p>
+            </article>
+
+            <div className="flex justify-end">
               <Button variant="outline" onClick={downloadSummary}>
-                <Download className="h-4 w-4" aria-hidden /> Export contract summary
+                <Download className="h-4 w-4" aria-hidden /> Export CSV summary
               </Button>
             </div>
           </div>

@@ -19,8 +19,10 @@ import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/form";
+import { ImageUploadField } from "@/components/ui/image-upload";
+import { PersonPhoto } from "@/components/ui/person-photo";
 import { EmptyState } from "@/components/ui/states";
-import { initials, relativeTime } from "@/lib/utils";
+import { relativeTime } from "@/lib/utils";
 
 /**
  * Client "My Profile" — the customer-facing account screen (premium compact).
@@ -119,12 +121,13 @@ export default function ClientProfilePage() {
         <div className="relative">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3.5">
-              <span
-                className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 text-lg font-bold text-white ring-2 ring-white/25"
-                aria-hidden
-              >
-                {initials(customer.name)}
-              </span>
+              <PersonPhoto
+                id={customer.id}
+                name={customer.name}
+                src={customer.photoUrl}
+                className="h-14 w-14 shrink-0 rounded-2xl text-lg ring-2 ring-white/25"
+                backgroundColor="#2554e0"
+              />
               <div className="min-w-0">
                 <p className="truncate text-lg font-semibold tracking-tight text-white">{customer.name}</p>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -226,6 +229,20 @@ export default function ClientProfilePage() {
               value={form.pincode}
               onChange={(e) => setForm((f) => ({ ...f, pincode: e.target.value }))}
             />
+            <div className="sm:col-span-2">
+              <ImageUploadField
+                label="Profile photo"
+                hint="Upload a photo from your gallery — saved immediately for this demo."
+                value={customer.photoUrl}
+                aspect="square"
+                onChange={(url) => {
+                  updateCustomer(customer.id, { photoUrl: url });
+                  toast(url ? "Profile photo updated" : "Profile photo removed", {
+                    description: "Stored locally for this demo.",
+                  });
+                }}
+              />
+            </div>
             <div className="flex items-center gap-2 sm:col-span-2">
               <Button type="submit" size="sm">
                 <Save className="h-3.5 w-3.5" aria-hidden />

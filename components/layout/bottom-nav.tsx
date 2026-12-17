@@ -2,9 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
-import { Plus } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { accountTypeForRole, type AccountType } from "@/lib/account";
 import { cn } from "@/lib/utils";
 
 type TabKey = "bookings" | "secondary" | "home" | "notifications" | "profile";
@@ -16,65 +15,32 @@ interface TabItem {
   icon: React.ElementType;
 }
 
-/* Role-aware tabs. Home always centre (index 2 of 5).
- * The "My Profile" label belongs to the CLIENT app only (customer account at
- * /client/profile). Workspace roles route to their own profile pages:
- * OEM → /oem/profile · engineer → /engineer/profile · vendor → /vendor/profile
- * platform staff → /profile. Each of those pages has its own role-specific
- * actions at the top and bottom. */
-const ROLE_TABS: Record<string, TabItem[]> = {
-  oem_admin: [
-    { key: "bookings", label: "Bookings", href: "/oem/tickets", icon: TicketIcon },
-    { key: "secondary", label: "Engineers", href: "/oem/engineers", icon: Wrench },
-    { key: "home", label: "Home", href: "/dashboard", icon: Home },
+/* One tab set per account type. Home stays centred (index 2 of 5). */
+const ACCOUNT_TABS: Record<AccountType, TabItem[]> = {
+  customer: [
+    { key: "bookings", label: "Bookings", href: "/client/bookings", icon: TicketIcon },
+    { key: "secondary", label: "Engineers", href: "/marketplace", icon: Wrench },
+    { key: "home", label: "Home", href: "/client", icon: Home },
     { key: "notifications", label: "Notifications", href: "/notifications", icon: Bell },
-    { key: "profile", label: "Profile", href: "/oem/profile", icon: User },
-  ],
-  oem_service_manager: [
-    { key: "bookings", label: "Bookings", href: "/oem/tickets", icon: TicketIcon },
-    { key: "secondary", label: "Engineers", href: "/oem/engineers", icon: Wrench },
-    { key: "home", label: "Home", href: "/dashboard", icon: Home },
-    { key: "notifications", label: "Notifications", href: "/notifications", icon: Bell },
-    { key: "profile", label: "Profile", href: "/oem/profile", icon: User },
-  ],
-  oem_service_executive: [
-    { key: "bookings", label: "Bookings", href: "/oem/tickets", icon: TicketIcon },
-    { key: "secondary", label: "Reports", href: "/oem/reports", icon: ClipboardList },
-    { key: "home", label: "Home", href: "/dashboard", icon: Home },
-    { key: "notifications", label: "Notifications", href: "/notifications", icon: Bell },
-    { key: "profile", label: "Profile", href: "/oem/profile", icon: User },
+    { key: "profile", label: "Profile", href: "/client/profile", icon: User },
   ],
   engineer: [
-    { key: "bookings", label: "Requests", href: "/engineer/requests", icon: ClipboardList },
-    { key: "secondary", label: "Visits", href: "/engineer/visits", icon: Activity },
+    { key: "bookings", label: "Jobs", href: "/engineer/jobs", icon: ClipboardList },
+    { key: "secondary", label: "Assignments", href: "/engineer/assignments", icon: Wrench },
     { key: "home", label: "Home", href: "/dashboard", icon: Home },
     { key: "notifications", label: "Notifications", href: "/notifications", icon: Bell },
     { key: "profile", label: "Profile", href: "/engineer/profile", icon: User },
   ],
-  partner_manager: [
-    { key: "bookings", label: "Requests", href: "/engineer/requests", icon: ClipboardList },
-    { key: "secondary", label: "Assignments", href: "/engineer/assignments", icon: TicketIcon },
+  oem: [
+    { key: "bookings", label: "Requests", href: "/oem/tickets", icon: TicketIcon },
+    { key: "secondary", label: "Engineers", href: "/oem/engineers", icon: Wrench },
     { key: "home", label: "Home", href: "/dashboard", icon: Home },
     { key: "notifications", label: "Notifications", href: "/notifications", icon: Bell },
-    { key: "profile", label: "Profile", href: "/vendor/profile", icon: User },
+    { key: "profile", label: "Profile", href: "/oem/profile", icon: User },
   ],
-  super_admin: [
-    { key: "bookings", label: "Tickets", href: "/admin/tickets", icon: TicketIcon },
-    { key: "secondary", label: "Operations", href: "/admin/operations", icon: Activity },
-    { key: "home", label: "Home", href: "/dashboard", icon: Home },
-    { key: "notifications", label: "Notifications", href: "/notifications", icon: Bell },
-    { key: "profile", label: "Profile", href: "/profile", icon: User },
-  ],
-  ops_manager: [
-    { key: "bookings", label: "Tickets", href: "/admin/tickets", icon: TicketIcon },
-    { key: "secondary", label: "Operations", href: "/admin/operations", icon: Activity },
-    { key: "home", label: "Home", href: "/dashboard", icon: Home },
-    { key: "notifications", label: "Notifications", href: "/notifications", icon: Bell },
-    { key: "profile", label: "Profile", href: "/profile", icon: User },
-  ],
-  support_executive: [
-    { key: "bookings", label: "Tickets", href: "/admin/tickets", icon: TicketIcon },
-    { key: "secondary", label: "Audit", href: "/admin/audit", icon: ShieldCheck },
+  admin: [
+    { key: "bookings", label: "Requests", href: "/admin/tickets", icon: TicketIcon },
+    { key: "secondary", label: "Engineers", href: "/admin/engineers", icon: ShieldCheck },
     { key: "home", label: "Home", href: "/dashboard", icon: Home },
     { key: "notifications", label: "Notifications", href: "/notifications", icon: Bell },
     { key: "profile", label: "Profile", href: "/profile", icon: User },
@@ -203,25 +169,6 @@ function ClipboardList() {
   );
 }
 
-function Activity() {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      className="h-4 w-4"
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={2}
-        d="M13 10V3L4 14h7v7l9-11h-7z"
-      />
-    </svg>
-  );
-}
-
 function ShieldCheck() {
   return (
     <svg
@@ -244,9 +191,8 @@ function ShieldCheck() {
 export function BottomNav() {
   const { effectiveRole, state } = useStore();
   const pathname = usePathname();
-  const [floatingOpen, setFloatingOpen] = useState(false);
 
-  const tabs = ROLE_TABS[effectiveRole] ?? ROLE_TABS.oem_admin;
+  const tabs = ACCOUNT_TABS[accountTypeForRole(effectiveRole)];
   const uid = state.currentUserId ?? "USR-08";
   const visible = state.notifications.filter((n) =>
     n.audience.includes(effectiveRole),
@@ -261,31 +207,6 @@ export function BottomNav() {
 
   return (
     <>
-      {/* Floating action button above centre Home tab */}
-      <div
-        className={cn(
-          "fixed left-1/2 -translate-x-1/2 bottom-[112px] z-50 flex items-center justify-center pointer-events-none",
-          floatingOpen
-            ? "opacity-100 translate-y-0 pointer-events-auto"
-            : "opacity-0 translate-y-4 pointer-events-none transition-all duration-200"
-        )}
-      >
-        <div className="flex items-center gap-2">
-          <Link
-            href="/oem/tickets/new"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-600 text-white shadow-lg box-border transition-all duration-200 hover:scale-105"
-            aria-label="New ticket"
-          >
-            <Plus className="h-5 w-5" />
-          </Link>
-          {floatingOpen && (
-            <span className="px-2 py-0.5 rounded-full bg-ink text-xs text-white whitespace-nowrap">
-              New ticket
-            </span>
-          )}
-        </div>
-      </div>
-
       {/* Bottom tab bar */}
       <nav
         className={cn(
@@ -360,16 +281,6 @@ export function BottomNav() {
             );
           })}
         </div>
-
-        {/* Floating action toggle */}
-        <button
-          type="button"
-          onClick={() => setFloatingOpen((o) => !o)}
-          className="absolute left-1/2 -translate-x-1/2 bottom-[88px] z-50 flex h-8 w-8 items-center justify-center rounded-full bg-accent-500 text-white shadow-lg hover:bg-accent-600 transition-all"
-          aria-label={floatingOpen ? "Hide quick actions" : "Show quick actions"}
-        >
-          <Plus className="h-4 w-4" />
-        </button>
       </nav>
     </>
   );

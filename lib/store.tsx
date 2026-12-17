@@ -81,7 +81,14 @@ import {
   canTransition,
   rolesForTransition,
 } from "./permissions";
-import { addHours, addMinutes, localId, nextTicketRef, todayIso } from "./utils";
+import {
+  addHours,
+  addMinutes,
+  localId,
+  nextTicketRef,
+  todayIso,
+} from "./utils";
+import { useIsomorphicLayoutEffect } from "./use-isomorphic-layout-effect";
 
 const STORAGE_KEY = "rayviq.demo.state";
 const STATE_VERSION = 8;
@@ -279,11 +286,16 @@ interface StoreContextValue {
   updateEngineer: (engineerId: string, patch: Partial<Engineer>) => void;
   /** Client app — customer edits their own account details. */
   updateCustomer: (customerId: string, patch: Partial<Customer>) => void;
+  /** Signed-in workspace user edits their own account details (e.g. photo). */
+  updateUser: (userId: string, patch: Partial<DemoUser>) => void;
   /** Vendor panel — onboard a new engineer into the verification queue. */
   addEngineer: (input: Partial<Engineer> & { name: string; partnerId: string | null }) => void;
   /* oems */
   updateOem: (oemId: string, patch: Partial<Oem>) => void;
   addOem: (input: Partial<Oem> & { name: string }) => void;
+  /* AMC contracts — created by OEM teams, shared with RAYVIQ admin */
+  addAmcContract: (input: NewAmcContractInput) => AmcContract;
+  shareAmcContract: (contractId: string) => boolean;
   /* platform */
   updateSettings: (patch: Partial<PlatformSettings>) => void;
   toggleIntegration: (id: string) => void;
@@ -329,6 +341,20 @@ export interface NewTicketInput {
   priority: Ticket["priority"];
   availability?: string;
   source?: Ticket["source"];
+}
+
+export interface NewAmcContractInput {
+  oemId: string;
+  customerId: string;
+  siteId: string;
+  equipmentIds?: string[];
+  planName: string;
+  startsOn: string;
+  endsOn: string;
+  serviceFrequency: AmcContract["serviceFrequency"];
+  coverage: AmcContract["coverage"];
+  notes?: string;
+  status?: AmcContract["status"];
 }
 
 export interface ServiceReportBody {
@@ -450,8 +476,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const timers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
-  /* hydrate from localStorage after mount (avoids hydration mismatch) */
-  useEffect(() => {
+  /* Hydrate from localStorage before the first paint so the seeded UI never
+     flashes before the persisted state is applied. */
+  useIsomorphicLayoutEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time hydration from the external localStorage store
     setState(loadState());
     setReady(true);
@@ -1728,6 +1755,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     [mutate, toast],
   );
 
+  const updateUser = useCallback<StoreContextValue["updateUser"]>(
+    (userId, patch) => {
+      mutate((d) => {
+        const u = d.users.find((x) => x.id === userId);
+        if (!u) return;
+        Object.assign(u, patch);
+        audit(d, "Account profile updated", `${u.name} (${u.id})`, Object.keys(patch).join(", "), "info", u.id);
+      });
+    },
+    [mutate],
+  );
+
   const addEngineer = useCallback<StoreContextValue["addEngineer"]>(
     (input) => {
       mutate((d) => {
@@ -1829,6 +1868,91 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         audit(d, "OEM created", oem.name, undefined, "info", oem.id);
       });
       toast("OEM added");
+    },
+    [mutate, toast],
+  );
+
+  /* ---------------- AMC contracts ---------------- */
+
+  const addAmcContract = useCallback<StoreContextValue["addAmcContract"]>(
+    (input) => {
+      const holder: { contract?: AmcContract } = {};
+      mutate((d) => {
+        const oem = d.oems.find((o) => o.id === input.oemId);
+        const customer = d.customers.find((c) => c.id === input.customerId);
+        const site = d.sites.find((s) => s.id === input.siteId);
+        const year = new Date().getFullYear();
+        const seq = d.amcContracts.filter((c) => c.ref.includes(`/${year}/`)).length + 1;
+        const code = (oem?.shortName ?? "RAY")
+          .replace(/[^A-Za-z]/g, "")
+          .slice(0, 3)
+          .toUpperCase() || "RAY";
+        const ref = `AMC/${code}/${year}/${String(seq).padStart(3, "0")}`;
+        const contract: AmcContract = {
+          id: localId("AMC"),
+          ref,
+          oemId: input.oemId,
+          customerId: input.customerId,
+          siteId: input.siteId,
+          equipmentIds: input.equipmentIds ?? [],
+          planName: input.planName.trim(),
+          status: input.status ?? "active",
+          startsOn: input.startsOn,
+          endsOn: input.endsOn,
+          serviceFrequency: input.serviceFrequency,
+          coverage: input.coverage,
+          notes: input.notes?.trim() || undefined,
+          createdAt: todayIso(),
+          createdBy: actorName(d),
+          sharedWithAdmin: true,
+        };
+        d.amcContracts.unshift(contract);
+        audit(
+          d,
+          "AMC contract created",
+          `${ref} · ${contract.planName}`,
+          `${customer?.name ?? input.customerId} · ${site?.name ?? input.siteId}${contract.notes ? ` — ${contract.notes}` : ""}`,
+          "info",
+          contract.id,
+        );
+        /* Platform oversight: the agreement is immediately visible in Admin → AMC operations. */
+        notify(d, {
+          title: "New AMC contract shared by OEM",
+          body: `${ref} — ${contract.planName} for ${customer?.name ?? "customer"} at ${site?.name ?? "site"}. Review in AMC operations.`,
+          type: "system",
+          audience: ["super_admin", "ops_manager", "support_executive"],
+          ticketRef: ref,
+        });
+        holder.contract = contract;
+      });
+      if (!holder.contract) throw new Error("AMC contract creation failed");
+      toast("Contract created", {
+        description: "Shared with RAYVIQ admin — it now appears in AMC operations.",
+      });
+      return holder.contract;
+    },
+    [mutate, toast],
+  );
+
+  const shareAmcContract = useCallback<StoreContextValue["shareAmcContract"]>(
+    (contractId) => {
+      let ok = false;
+      mutate((d) => {
+        const c = d.amcContracts.find((x) => x.id === contractId);
+        if (!c) return;
+        c.sharedWithAdmin = true;
+        audit(d, "AMC contract shared with RAYVIQ admin", c.ref, undefined, "info", c.id);
+        notify(d, {
+          title: "AMC contract shared with platform admin",
+          body: `${c.ref} was shared for oversight.`,
+          type: "system",
+          audience: ["super_admin", "ops_manager", "support_executive"],
+          ticketRef: c.ref,
+        });
+        ok = true;
+      });
+      if (ok) toast("Shared with RAYVIQ admin", { description: "The contract now appears in platform AMC operations." });
+      return ok;
     },
     [mutate, toast],
   );
@@ -1993,9 +2117,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setEngineerStatus,
     updateEngineer,
     updateCustomer,
+    updateUser,
     addEngineer,
     updateOem,
     addOem,
+    addAmcContract,
+    shareAmcContract,
     updateSettings,
     toggleIntegration,
     markNotificationRead,

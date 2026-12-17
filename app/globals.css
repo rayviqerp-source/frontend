@@ -169,3 +169,22 @@ body {
 @utility text-balance {
   text-wrap: balance;
 }
+
+/* Print only the AMC agreement document (Print / save PDF button). */
+@media print {
+  body * {
+    visibility: hidden !important;
+  }
+  #amc-contract-document,
+  #amc-contract-document * {
+    visibility: visible !important;
+  }
+  #amc-contract-document {
+    position: absolute !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+}

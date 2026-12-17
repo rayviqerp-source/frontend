@@ -1,757 +1,528 @@
 "use client";
 
-/** Admin service console — backed by real backend APIs (no demo store data). */
-
 import { useCallback, useEffect, useState } from "react";
-import {
-  Building2,
-  CalendarClock,
-  CheckCircle2,
-  ClipboardList,
-  FileText,
-  MapPin,
-  Receipt,
-  ShieldCheck,
-  Sparkles,
-  Wrench,
-} from "lucide-react";
-import { useBackendSession } from "@/lib/backend-session";
+import Link from "next/link";
+import { ClipboardList, MapPin, Navigation, Wrench } from "lucide-react";
+import { useAdminBackend } from "@/lib/use-admin-backend";
 import { useBackendQuery } from "@/lib/use-backend";
 import {
   adminApi,
-  type AdminSummary,
-  type AmcPlan,
-  type AmcRecord,
-  type Invoice,
-  type OemCompany,
-  type Presence,
-  type RequestOverview,
-  type ServicePrice,
+  type RecommendedEngineer,
   type ServiceRequest,
 } from "@/lib/api";
-import { Badge } from "@/components/ui/badge";
+import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, StatCard } from "@/components/ui/card";
-import { Input, Select, Textarea } from "@/components/ui/form";
-import { EmptyState, ErrorState, LoadingScreen } from "@/components/ui/states";
-import { Tabs } from "@/components/ui/tabs";
-import { Table, TBody, Td, THead, Tr } from "@/components/ui/table";
+import { PageHeader } from "@/components/ui/card";
+import { Select, Textarea } from "@/components/ui/form";
+import { Modal } from "@/components/ui/modal";
+import { EmptyState, ErrorState, LoadingScreen, TableSkeleton } from "@/components/ui/states";
+import { Pagination, Table, TBody, Td, THead, Tr } from "@/components/ui/table";
 import { formatDate } from "@/lib/utils";
-import { paymentTone, statusLabel, statusTone } from "@/lib/service-status";
 
-type TabKey = "overview" | "companies" | "engineers" | "requests" | "billing";
+/** Map the backend state machine onto the simple operational lifecycle. */
+const STATUS_LABEL: Record<string, string> = {
+  submitted: "New",
+  under_review: "Pending assignment",
+  assigned: "Assigned",
+  accepted: "Accepted",
+  on_the_way: "On the way",
+  reached_location: "Reached location",
+  work_in_progress: "In progress",
+  in_progress: "In progress",
+  report_submitted: "Report submitted",
+  completed: "Completed",
+  unable_to_complete: "Unable to complete",
+  rejected: "Rejected",
+  cancelled: "Cancelled",
+};
 
-export default function AdminServiceConsolePage() {
-  const { role, ready } = useBackendSession();
-  const { run, loading, error, setError } = useBackendQuery();
+const STATUS_TONE: Record<string, Tone> = {
+  submitted: "blue",
+  under_review: "amber",
+  assigned: "violet",
+  accepted: "indigo",
+  on_the_way: "cyan",
+  reached_location: "cyan",
+  work_in_progress: "amber",
+  in_progress: "amber",
+  report_submitted: "violet",
+  completed: "green",
+  unable_to_complete: "red",
+  rejected: "red",
+  cancelled: "gray",
+};
 
-  const [tab, setTab] = useState<TabKey>("overview");
-  const [summary, setSummary] = useState<AdminSummary | null>(null);
-  const [companies, setCompanies] = useState<OemCompany[]>([]);
-  const [presence, setPresence] = useState<Presence[]>([]);
-  const [overview, setOverview] = useState<RequestOverview[]>([]);
-  const [plans, setPlans] = useState<AmcPlan[]>([]);
-  const [prices, setPrices] = useState<ServicePrice[]>([]);
-  const [amcs, setAmcs] = useState<AmcRecord[]>([]);
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
+const PRIORITY_TONE: Record<string, Tone> = {
+  low: "gray",
+  medium: "blue",
+  high: "amber",
+  critical: "red",
+};
+
+const EQUIPMENT_LABEL: Record<string, string> = {
+  inverter: "Inverter",
+  battery: "Battery",
+  solar_system: "Solar system",
+  other: "Other",
+};
+
+const STATUS_OPTIONS = Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }));
+
+export default function AdminServiceRequestsPage() {
+  const { isAdminUi, adminSession, connecting, failed, backendReady } = useAdminBackend();
+  const { run, error } = useBackendQuery();
+
+  const [requests, setRequests] = useState<ServiceRequest[]>([]);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [priorityFilter, setPriorityFilter] = useState("");
 
   const [detail, setDetail] = useState<ServiceRequest | null>(null);
-  const [nearest, setNearest] = useState<
-    { engineerUserId: string; distanceKm: number; availability: string; locationUpdatedAt: string }[]
-  >([]);
-  const [notes, setNotes] = useState("");
+  const [candidates, setCandidates] = useState<RecommendedEngineer[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [assigningId, setAssigningId] = useState<string | null>(null);
 
-  const [companyName, setCompanyName] = useState("");
-  const [invite, setInvite] = useState<{ companyId: string; email: string; role: string }>({
-    companyId: "",
-    email: "",
-    role: "oem_admin",
-  });
-  const [newToken, setNewToken] = useState<string | null>(null);
-
-  const [planDraft, setPlanDraft] = useState({ name: "", price: "", durationMonths: "12", coverage: "" });
-  const [priceDraft, setPriceDraft] = useState({ serviceType: "", price: "" });
-  const [invoiceDraft, setInvoiceDraft] = useState({
-    oemCompanyId: "",
-    customerRef: "",
-    customerName: "",
-    lineItemDescription: "",
-    amount: "",
-    tax: "0",
-    dueDate: "",
-  });
-  const [amcDraft, setAmcDraft] = useState({
-    oemCompanyId: "",
-    customerRef: "",
-    customerName: "",
-    planId: "",
-    startDate: "",
-    endDate: "",
-    price: "",
-  });
+  const [statusDraft, setStatusDraft] = useState("");
+  const [statusRemarks, setStatusRemarks] = useState("");
+  const [updating, setUpdating] = useState(false);
 
   const load = useCallback(async () => {
-    const [s, c, p, o, pl, pr, amc, inv] = await Promise.all([
-      run(() => adminApi.summary()),
-      run(() => adminApi.companies()),
-      run(() => adminApi.locations()),
-      run(() => adminApi.overview(1, 50)),
-      run(() => adminApi.plans()),
-      run(() => adminApi.prices()),
-      run(() => adminApi.amcRecords()),
-      run(() => adminApi.invoices()),
-    ]);
-    if (s) setSummary(s);
-    if (c) setCompanies(c.companies);
-    if (p) setPresence(p.engineers);
-    if (o) setOverview(o.requests ?? []);
-    if (pl) setPlans(pl.plans);
-    if (pr) setPrices(pr.prices);
-    if (amc) setAmcs(amc.records);
-    if (inv) setInvoices(inv.invoices);
-  }, [run]);
+    setLoading(true);
+    const result = await run(() =>
+      adminApi.requests({
+        status: statusFilter || undefined,
+        priority: priorityFilter || undefined,
+        page,
+        limit: 25,
+      }),
+    );
+    setLoading(false);
+    if (result) {
+      setRequests(result.requests ?? []);
+      setTotal(result.total);
+      setTotalPages(Math.max(1, result.totalPages));
+    }
+  }, [run, statusFilter, priorityFilter, page]);
 
   useEffect(() => {
-    if (ready && role === "admin") {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- initial backend data fetch on console mount
-      void load();
-    }
-  }, [ready, role, load]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial backend data fetch on mount
+    if (adminSession) void load();
+  }, [adminSession, load]);
 
   const openRequest = async (requestId: string) => {
     const doc = await run(() => adminApi.request(requestId));
     if (doc) {
       setDetail(doc);
-      setNotes("");
-      /* Auto-load nearby engineers when the request has GPS coordinates. */
-      if (doc.latitude != null && doc.longitude != null) {
-        const result = await run(() => adminApi.nearest(requestId));
-        setNearest(result?.engineers ?? []);
-      } else {
-        setNearest([]);
-      }
+      setCandidates(null);
+      setStatusDraft("");
+      setStatusRemarks("");
     }
   };
 
-  const refreshDetail = async (requestId: string) => {
-    await openRequest(requestId);
+  const findEngineers = async () => {
+    if (!detail) return;
+    setSearching(true);
+    const result = await run(() => adminApi.recommended(detail.requestId, { limit: 8 }));
+    setSearching(false);
+    if (result) setCandidates(result.engineers);
   };
 
-  if (!ready) return <LoadingScreen label="Preparing service console…" />;
-  if (role !== "admin") {
+  const assign = async (engineerUserId: string) => {
+    if (!detail) return;
+    setAssigningId(engineerUserId);
+    const updated = await run(() => adminApi.assign(detail.requestId, engineerUserId));
+    setAssigningId(null);
+    if (updated) {
+      setDetail(updated);
+      await load();
+    }
+  };
+
+  const updateStatus = async () => {
+    if (!detail || !statusDraft) return;
+    setUpdating(true);
+    const updated = await run(() => adminApi.setStatus(detail.requestId, statusDraft, statusRemarks.trim() || undefined));
+    setUpdating(false);
+    if (updated) {
+      setDetail(updated);
+      setStatusDraft("");
+      setStatusRemarks("");
+      await load();
+    }
+  };
+
+  if (!backendReady) return <LoadingScreen label="Preparing control centre…" />;
+  if (!isAdminUi) {
     return (
       <ErrorState
-        title="Admin access required"
-        description="The service console is available to platform administrators only."
+        title="Super Admin access required"
+        description="Service request allocation is a RAYVIQ platform-admin responsibility."
+      />
+    );
+  }
+  if (!adminSession) {
+    return connecting ? (
+      <LoadingScreen label="Connecting Super Admin session…" />
+    ) : (
+      <ErrorState
+        title="Backend session unavailable"
+        description="The RAYVIQ API could not be reached for this Super Admin session."
+        action={
+          failed ? (
+            <Link href="/admin-login">
+              <Button>Go to Super Admin sign-in</Button>
+            </Link>
+          ) : undefined
+        }
       />
     );
   }
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">Service Console</h1>
-        <p className="mt-1 text-sm text-ink-muted">
-          Live OEM service operations — requests, assignments, field reports, AMC and billing.
-        </p>
-      </div>
-
-      {error && <ErrorState description={error} action={<Button onClick={() => setError(null)}>Dismiss</Button>} />}
-
-      <Tabs
-        active={tab}
-        onChange={(k) => setTab(k as TabKey)}
-        tabs={[
-          { key: "overview", label: "Overview", icon: <ClipboardList className="h-3.5 w-3.5" /> },
-          { key: "companies", label: "OEM & Invites", icon: <Building2 className="h-3.5 w-3.5" />, count: companies.length },
-          { key: "engineers", label: "Engineers", icon: <MapPin className="h-3.5 w-3.5" />, count: presence.length },
-          { key: "requests", label: "Requests", icon: <Wrench className="h-3.5 w-3.5" />, count: overview.length },
-          { key: "billing", label: "AMC & Billing", icon: <Receipt className="h-3.5 w-3.5" /> },
-        ]}
+    <div className="space-y-4">
+      <PageHeader
+        title="Service requests"
+        description="Every OEM request in one queue. Open a request, find nearby suitable engineers and allocate the job."
       />
 
-      {loading && !summary && <LoadingScreen label="Loading live data…" />}
+      {error && <ErrorState description={error} />}
 
-      {/* ---------------- Overview ---------------- */}
-      {tab === "overview" && summary && (
-        <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <StatCard label="OEM companies" value={summary.totalOemCompanies} icon={<Building2 className="h-4 w-4" />} tone="brand" />
-            <StatCard label="Service requests" value={summary.totalServiceRequests} icon={<ClipboardList className="h-4 w-4" />} />
-            <StatCard label="Completed jobs" value={summary.totalCompletedJobs} icon={<CheckCircle2 className="h-4 w-4" />} tone="success" />
-            <StatCard label="Unable to complete" value={summary.totalUnableToCompleteJobs} icon={<FileText className="h-4 w-4" />} tone="warning" />
+      <div className="flex flex-wrap items-end gap-2">
+        <Select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value);
+            setPage(1);
+          }}
+          placeholder="All statuses"
+          options={STATUS_OPTIONS}
+          className="w-52"
+          aria-label="Filter by status"
+        />
+        <Select
+          value={priorityFilter}
+          onChange={(e) => {
+            setPriorityFilter(e.target.value);
+            setPage(1);
+          }}
+          placeholder="All priorities"
+          options={[
+            { value: "critical", label: "Critical" },
+            { value: "high", label: "High" },
+            { value: "medium", label: "Medium" },
+            { value: "low", label: "Low" },
+          ]}
+          className="w-44"
+          aria-label="Filter by priority"
+        />
+        <span className="ml-auto pb-1 text-[11px] text-ink-faint">{total} requests</span>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+        {loading && requests.length === 0 ? (
+          <TableSkeleton rows={6} cols={7} />
+        ) : requests.length === 0 ? (
+          <div className="p-4">
+            <EmptyState
+              icon={<ClipboardList className="h-5 w-5" />}
+              title="No service requests"
+              description="OEM requests appear here as soon as a partner submits one."
+            />
           </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <StatCard label="Available engineers" value={summary.availableEngineers} icon={<ShieldCheck className="h-4 w-4" />} tone="success" />
-            <StatCard label="Busy engineers" value={summary.busyEngineers} icon={<Wrench className="h-4 w-4" />} tone="warning" />
-            <StatCard label="Offline engineers" value={summary.offlineEngineers} icon={<ClockIcon />} />
-          </div>
-          <Card>
-            <CardHeader title="Requests by status" description="Live counts from the service_requests collection." />
-            <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
-              {Object.entries(summary.requestsByStatus).map(([status, count]) => (
-                <div key={status} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-surface-alt px-3 py-2">
-                  <Badge tone={statusTone(status)}>{statusLabel(status)}</Badge>
-                  <span className="text-sm font-semibold text-ink">{count}</span>
-                </div>
-              ))}
-            </div>
-          </Card>
-        </div>
-      )}
-
-      {/* ---------------- OEM companies ---------------- */}
-      {tab === "companies" && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Card>
-            <CardHeader title="OEM companies" description="Create and rename tenant organisations." />
-            <div className="space-y-2">
-              {companies.map((c) => (
-                <div key={c.companyId} className="flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-ink">{c.name}</p>
-                    <p className="font-mono text-[11px] text-ink-faint">{c.companyId}</p>
-                  </div>
-                  <Badge tone={c.status === "active" ? "green" : "gray"}>{c.status}</Badge>
-                </div>
-              ))}
-              {companies.length === 0 && <EmptyState title="No OEM companies" description="Create the first company." />}
-            </div>
-            <form
-              className="mt-4 flex gap-2 border-t border-line pt-4"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const created = await run(() => adminApi.createCompany(companyName.trim()));
-                if (created) {
-                  setCompanyName("");
-                  setInvite((v) => ({ ...v, companyId: created.companyId }));
-                  await load();
-                }
-              }}
-            >
-              <Input
-                label="Company name"
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
-                placeholder="e.g. Voltrix Energy"
-                className="flex-1"
-                required
-              />
-              <div className="self-end"><Button type="submit">Add</Button></div>
-            </form>
-          </Card>
-
-          <Card>
-            <CardHeader title="Invite an OEM employee" description="A single-use token is generated for manual sharing." />
-            <form
-              className="space-y-3"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const result = await run(() =>
-                  adminApi.invite(invite.companyId, invite.email.trim(), invite.role),
-                );
-                if (result) setNewToken(result.token);
-              }}
-            >
-              <Select
-                label="Company"
-                value={invite.companyId}
-                onChange={(e) => setInvite((v) => ({ ...v, companyId: e.target.value }))}
-                placeholder="Select a company"
-                options={companies.map((c) => ({ value: c.companyId, label: c.name }))}
-                required
-              />
-              <Input
-                label="Invited email"
-                type="email"
-                value={invite.email}
-                onChange={(e) => setInvite((v) => ({ ...v, email: e.target.value }))}
-                required
-              />
-              <Select
-                label="Role"
-                value={invite.role}
-                onChange={(e) => setInvite((v) => ({ ...v, role: e.target.value }))}
-                options={[
-                  { value: "oem_admin", label: "OEM Admin" },
-                  { value: "oem_service_manager", label: "Service Manager" },
-                  { value: "oem_service_executive", label: "Service Executive" },
+        ) : (
+          <>
+            <Table>
+              <THead
+                columns={[
+                  { label: "Request" },
+                  { label: "OEM company" },
+                  { label: "Customer / site" },
+                  { label: "Location" },
+                  { label: "Required service" },
+                  { label: "Equipment" },
+                  { label: "Priority" },
+                  { label: "Requested" },
+                  { label: "Assignment" },
+                  { label: "Action" },
                 ]}
               />
-              <Button type="submit">Generate invitation</Button>
-            </form>
-            {newToken && (
-              <div className="mt-4 rounded-lg border border-success-100 bg-success-50 p-3">
-                <p className="text-[12px] font-medium text-success-700">Share this token once — it expires in 7 days:</p>
-                <code className="mt-2 block break-all rounded bg-surface px-2 py-1 text-[12px] text-ink">{newToken}</code>
-              </div>
-            )}
-          </Card>
-        </div>
-      )}
-
-      {/* ---------------- Engineers ---------------- */}
-      {tab === "engineers" && (
-        <Card padded={false}>
-          <div className="p-5">
-            <CardHeader title="Engineer locations" description="Latest GPS reading and availability from engineer_presence." />
-          </div>
-          {presence.length === 0 ? (
-            <div className="px-5 pb-5">
-              <EmptyState title="No location updates yet" description="Engineers appear once they publish a GPS reading." />
-            </div>
-          ) : (
-            <Table>
-              <THead columns={[{ label: "Engineer" }, { label: "Availability" }, { label: "Coordinates" }, { label: "Last update" }]} />
               <TBody>
-                {presence.map((p) => (
-                  <Tr key={p.engineerUserId}>
-                    <Td><span className="font-mono text-xs text-brand-700">{p.engineerUserId}</span></Td>
-                    <Td><Badge tone={p.availability === "available" ? "green" : p.availability === "busy" ? "amber" : "gray"} dot>{p.availability}</Badge></Td>
-                    <Td className="text-xs">
-                      {p.latitude != null && p.longitude != null
-                        ? `${p.latitude.toFixed(4)}, ${p.longitude.toFixed(4)}`
-                        : "—"}
+                {requests.map((request) => (
+                  <Tr key={request.requestId}>
+                    <Td className="whitespace-nowrap font-mono text-xs font-medium text-brand-700">
+                      {request.requestId}
+                      <span className="mt-1 block">
+                        <Badge tone={STATUS_TONE[request.status] ?? "gray"}>
+                          {STATUS_LABEL[request.status] ?? request.status}
+                        </Badge>
+                      </span>
                     </Td>
-                    <Td className="text-xs text-ink-muted">
-                      {p.locationUpdatedAt ? formatDate(p.locationUpdatedAt) : "never"}
+                    <Td className="text-xs">
+                      {request.oemCompanyName ?? request.oemCompanyId}
+                    </Td>
+                    <Td className="text-xs">{request.customerName}</Td>
+                    <Td className="text-xs">
+                      {request.city}
+                      {request.state ? <span className="block text-[10px] text-ink-faint">{request.state}</span> : null}
+                    </Td>
+                    <Td className="max-w-56 truncate text-xs">{request.issueDescription}</Td>
+                    <Td className="text-xs">{EQUIPMENT_LABEL[request.equipmentType ?? "inverter"]}</Td>
+                    <Td>
+                      <Badge tone={PRIORITY_TONE[request.priority ?? "medium"]}>
+                        {request.priority ?? "medium"}
+                      </Badge>
+                    </Td>
+                    <Td className="whitespace-nowrap text-xs text-ink-muted">{formatDate(request.createdAt)}</Td>
+                    <Td className="text-xs">
+                      {request.assignedEngineerName ?? request.assignedEngineerId ?? (
+                        <span className="text-ink-faint">Unassigned</span>
+                      )}
+                    </Td>
+                    <Td>
+                      <Button size="sm" variant="outline" onClick={() => void openRequest(request.requestId)}>
+                        View / Assign
+                      </Button>
                     </Td>
                   </Tr>
                 ))}
               </TBody>
             </Table>
-          )}
-        </Card>
-      )}
-
-      {/* ---------------- Requests ---------------- */}
-      {tab === "requests" && (
-        <div className="grid gap-4 lg:grid-cols-[1.5fr_1fr]">
-          <Card padded={false}>
-            <div className="p-5">
-              <CardHeader title="Service requests" description="All OEM companies — click a row for details and assignment." />
-            </div>
-            {overview.length === 0 ? (
-              <div className="px-5 pb-5"><EmptyState title="No requests yet" description="Requests appear when OEMs submit them." /></div>
-            ) : (
-              <Table>
-                <THead columns={[{ label: "Request" }, { label: "Customer" }, { label: "City" }, { label: "Assigned" }, { label: "Status" }, { label: "Created" }]} />
-                <TBody>
-                  {overview.map((r) => (
-                    <Tr key={r.requestId} onClick={() => void openRequest(r.requestId)}>
-                      <Td><span className="font-mono text-xs font-medium text-brand-700">{r.requestId}</span></Td>
-                      <Td className="text-xs">{r.customerName}</Td>
-                      <Td className="text-xs">{r.city}</Td>
-                      <Td className="text-xs">{r.assignedEngineerName ?? r.assignedEngineerId ?? "—"}</Td>
-                      <Td><Badge tone={statusTone(r.status)}>{statusLabel(r.status)}</Badge></Td>
-                      <Td className="text-xs text-ink-muted">{formatDate(r.createdAt)}</Td>
-                    </Tr>
-                  ))}
-                </TBody>
-              </Table>
+            {totalPages > 1 && (
+              <Pagination
+                page={page}
+                totalPages={totalPages}
+                total={total}
+                onPage={setPage}
+                pageSizeLabel="25 per page"
+              />
             )}
-          </Card>
+          </>
+        )}
+      </div>
 
-          <div className="space-y-4">
-            {!detail ? (
-              <Card><EmptyState icon={<Wrench className="h-5 w-5" />} title="Select a request" description="Choose a request to see details, timeline and assignment options." /></Card>
-            ) : (
-              <>
-                <Card>
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-[11px] font-medium text-ink-faint">SERVICE REQUEST</p>
-                      <h3 className="mt-0.5 font-mono text-base font-semibold text-ink">{detail.requestId}</h3>
-                      <p className="mt-1 text-[13px] text-ink-muted">
-                        {detail.customerName} · {detail.city}, {detail.state}
-                      </p>
-                    </div>
-                    <div className="flex flex-col items-end gap-1.5">
-                      <Badge tone={statusTone(detail.status)} dot>{statusLabel(detail.status)}</Badge>
-                      <span className="text-[11px] text-ink-faint">
-                        Created {formatDate(detail.createdAt)}
-                      </span>
-                    </div>
-                  </div>
+      {/* ---------------- Request detail + allocation ---------------- */}
+      <Modal
+        open={Boolean(detail)}
+        onClose={() => setDetail(null)}
+        title={detail ? `Service request ${detail.requestId}` : "Service request"}
+        description="Complete request details, timeline and engineer allocation."
+        size="xl"
+      >
+        {detail && (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={STATUS_TONE[detail.status] ?? "gray"} dot>
+                {STATUS_LABEL[detail.status] ?? detail.status}
+              </Badge>
+              <Badge tone={PRIORITY_TONE[detail.priority ?? "medium"]}>{detail.priority ?? "medium"} priority</Badge>
+              <span className="text-[11px] text-ink-faint">Raised {formatDate(detail.createdAt)}</span>
+            </div>
 
-                  <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                    <div className="rounded-lg border border-line bg-surface-alt px-3 py-2">
-                      <p className="text-[10px] uppercase tracking-wide text-ink-faint">Equipment</p>
-                      <p className="mt-0.5 text-[13px] font-medium text-ink">
-                        {detail.inverterBrand} {detail.inverterModel}
-                      </p>
-                    </div>
-                    <div className="rounded-lg border border-line bg-surface-alt px-3 py-2">
-                      <p className="text-[10px] uppercase tracking-wide text-ink-faint">Assigned engineer</p>
-                      <p className="mt-0.5 text-[13px] font-medium text-ink">
-                        {detail.assignedEngineerName ?? detail.assignedEngineerId ?? "Not assigned yet"}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="mt-2 rounded-lg border border-line bg-surface-alt px-3 py-2">
-                    <p className="text-[10px] uppercase tracking-wide text-ink-faint">Problem reported</p>
-                    <p className="mt-0.5 text-[13px] leading-5 text-ink">{detail.issueDescription}</p>
-                  </div>
-                  {detail.report && (
-                    <div className="mt-4 rounded-lg border border-line bg-surface-alt p-3 text-[12px]">
-                      <p className="font-semibold text-ink">Repair report</p>
-                      <p className="mt-1 text-ink-muted">{detail.report.diagnosis}</p>
-                      <p className="text-ink-muted">{detail.report.workPerformed}</p>
-                      {detail.report.photos.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          {detail.report.photos.map((p) => (
-                            <a key={p.url} href={p.url} target="_blank" rel="noreferrer" className="text-brand-700 underline">
-                              {p.name}
-                            </a>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </Card>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <InfoTile label="OEM company" value={detail.oemCompanyName ?? detail.oemCompanyId} />
+              <InfoTile label="Customer / site" value={detail.customerName} />
+              <InfoTile label="Contact" value={[detail.customerPhone, detail.customerEmail].filter(Boolean).join(" · ")} />
+              <InfoTile label="Equipment" value={`${EQUIPMENT_LABEL[detail.equipmentType ?? "inverter"]} · ${detail.inverterBrand} ${detail.inverterModel ?? ""}`.trim()} />
+              <InfoTile label="Preferred date" value={detail.preferredServiceDate ? formatDate(detail.preferredServiceDate) : "Not specified"} />
+              <InfoTile
+                label="Assigned engineer"
+                value={detail.assignedEngineerName ?? detail.assignedEngineerId ?? "Not assigned"}
+              />
+            </div>
 
-                <Card>
-                  <CardHeader
-                    title="Choose an engineer"
-                    description="Nearest available engineers, sorted by distance from the job location."
-                  />
-                  {detail.assignedEngineerId ? (
-                    <div className="rounded-lg border border-success-100 bg-success-50 px-3 py-2 text-[12px] text-success-700">
-                      Already assigned to{" "}
-                      <strong>{detail.assignedEngineerName ?? detail.assignedEngineerId}</strong>. You can
-                      reassign below if needed.
-                    </div>
-                  ) : null}
+            <div className="rounded-lg border border-line bg-surface-alt px-3 py-2">
+              <p className="text-[10px] uppercase tracking-wide text-ink-faint">Service address</p>
+              <p className="mt-0.5 text-[13px] leading-5 text-ink">
+                {detail.address}, {detail.city}
+                {detail.state ? `, ${detail.state}` : ""} {detail.pincode ?? ""}
+              </p>
+              {detail.latitude != null && detail.longitude != null ? (
+                <a
+                  href={`https://www.google.com/maps?q=${detail.latitude},${detail.longitude}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-1 inline-flex items-center gap-1 text-[12px] font-medium text-brand-700"
+                >
+                  <MapPin className="h-3 w-3" aria-hidden /> {detail.latitude}, {detail.longitude} · Open in Maps
+                </a>
+              ) : (
+                <p className="mt-1 flex items-center gap-1 text-[11px] text-ink-faint">
+                  <MapPin className="h-3 w-3" aria-hidden /> No GPS coordinates saved for this request.
+                </p>
+              )}
+            </div>
 
-                  {nearest.length > 0 ? (
-                    <div className="mt-3 space-y-2">
-                      {nearest.map((e, i) => (
-                        <div
-                          key={e.engineerUserId}
-                          className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-surface-alt px-3 py-2.5"
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Reported problem</p>
+              <p className="mt-1 text-[13px] leading-5 text-ink">{detail.issueDescription}</p>
+              {(detail.requiredSkills ?? []).length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {detail.requiredSkills?.map((skill) => (
+                    <Badge key={skill} tone="blue">{skill}</Badge>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {(detail.attachments ?? []).length > 0 && (
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Uploaded media</p>
+                <ul className="mt-1 flex flex-wrap gap-2">
+                  {detail.attachments.map((attachment) => (
+                    <li key={attachment}>
+                      <a href={attachment} target="_blank" rel="noreferrer" className="text-[12px] text-brand-700 underline">
+                        Attachment
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {/* ---------------- Nearby engineer allocation ---------------- */}
+            <div className="rounded-xl border border-line p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-[13px] font-semibold text-ink">Find nearby engineers</p>
+                  <p className="text-[11px] text-ink-muted">
+                    Ranked by distance, skills, availability and workload from the live engineer database.
+                  </p>
+                </div>
+                <Button size="sm" loading={searching} onClick={() => void findEngineers()}>
+                  <Navigation className="h-3.5 w-3.5" aria-hidden /> Find Nearby Engineers
+                </Button>
+              </div>
+
+              {candidates !== null && (
+                <div className="mt-3">
+                  {candidates.length === 0 ? (
+                    <p className="rounded-lg bg-surface-alt px-3 py-2 text-[12px] text-ink-muted">
+                      No available engineer matches this location and skills right now. Ask an engineer to
+                      update their GPS and availability, then search again.
+                    </p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {candidates.map((candidate) => (
+                        <li
+                          key={candidate.engineerUserId}
+                          className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-surface-alt px-3 py-2"
                         >
-                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-600 text-[11px] font-bold text-white">
-                            {i + 1}
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-600 text-[10px] font-bold text-white">
+                            {candidate.engineerUserId.slice(-2)}
                           </span>
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-[13px] font-medium text-ink">
-                              {presence.find((p) => p.engineerUserId === e.engineerUserId)?.availability === "available"
-                                ? e.engineerUserId
-                                : e.engineerUserId}
-                            </p>
-                            <p className="text-[11px] text-ink-muted">
-                              {e.distanceKm} km away · location updated {formatDate(e.locationUpdatedAt)}
-                            </p>
-                          </div>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[13px] font-medium text-ink">
+                              {candidate.engineerUserId}
+                              <span className="ml-2 text-[11px] font-normal text-ink-faint">
+                                {candidate.verificationStatus}
+                              </span>
+                            </span>
+                            <span className="block text-[11px] text-ink-muted">
+                              {candidate.distanceAvailable
+                                ? `${candidate.distanceKm} km away`
+                                : "Precise distance unavailable (no GPS)"}
+                              {" · "}
+                              {candidate.matchedSkills.length > 0
+                                ? `Skills: ${candidate.matchedSkills.join(", ")}`
+                                : "No matching skill on file"}
+                              {" · "}
+                              {candidate.activeJobs}/{candidate.maxConcurrentJobs} jobs
+                            </span>
+                          </span>
+                          <span className="text-[11px] font-semibold text-brand-700">score {candidate.score}</span>
                           <Button
                             size="sm"
-                            onClick={async () => {
-                              const updated = await run(() => adminApi.assign(detail.requestId, e.engineerUserId));
-                              if (updated) {
-                                await refreshDetail(detail.requestId);
-                                await load();
-                              }
-                            }}
+                            loading={assigningId === candidate.engineerUserId}
+                            disabled={candidate.atCapacity}
+                            title={candidate.atCapacity ? "Engineer is at capacity" : undefined}
+                            onClick={() => void assign(candidate.engineerUserId)}
                           >
-                            {detail.assignedEngineerId ? "Reassign" : "Assign"}
+                            Assign Engineer
                           </Button>
-                        </div>
+                        </li>
                       ))}
-                    </div>
-                  ) : (
-                    <div className="mt-3">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={async () => {
-                          const result = await run(() => adminApi.nearest(detail.requestId));
-                          if (result) setNearest(result.engineers);
-                        }}
-                      >
-                        <Sparkles className="h-4 w-4" /> Refresh nearby engineers
-                      </Button>
-                      {noteError(detail)}
-                      {nearest.length === 0 && detail.latitude != null && (
-                        <p className="mt-2 text-[12px] text-ink-muted">
-                          No available engineers nearby right now. Ask an engineer to update their GPS and
-                          availability, then refresh.
-                        </p>
-                      )}
-                    </div>
+                    </ul>
                   )}
-                </Card>
-
-                <Card>
-                  <CardHeader
-                    title="Status history"
-                    description="Har status change kisne kiya, kab kiya aur kya likha — sab yahan."
-                  />
-                  <ol className="space-y-2">
-                    {detail.timeline.map((event, i) => (
-                      <li key={i} className="rounded-lg border border-line px-3 py-2 text-[12px]">
-                        <p className="flex flex-wrap items-center gap-2">
-                          <Badge tone={statusTone(event.status)}>
-                            {event.fromStatus
-                              ? `${statusLabel(event.fromStatus)} → ${statusLabel(event.status)}`
-                              : statusLabel(event.status)}
-                          </Badge>
-                          <span className="text-ink-faint">{formatDate(event.at)}</span>
-                        </p>
-                        <p className="mt-1 text-ink-muted">
-                          By <strong className="font-medium text-ink-soft">{event.actor}</strong>
-                          {event.actorRole ? ` (${event.actorRole})` : ""}
-                        </p>
-                        {event.remarks && (
-                          <p className="mt-1 rounded bg-surface-alt px-2 py-1 text-ink-muted">
-                            Remarks: {event.remarks}
-                          </p>
-                        )}
-                      </li>
-                    ))}
-                  </ol>
-                  <form
-                    className="mt-3 space-y-2 border-t border-line pt-3"
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      const next = nextAdminStatus(detail.status);
-                      if (!next) return;
-                      const updated = await run(() => adminApi.setStatus(detail.requestId, next, notes.trim()));
-                      if (updated) {
-                        await refreshDetail(detail.requestId);
-                        await load();
-                      }
-                    }}
-                  >
-                    <Textarea
-                      label="Remarks (optional)"
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      rows={2}
-                      placeholder="e.g. Engineer confirmed for tomorrow morning"
-                    />
-                    <Button type="submit" size="sm" disabled={!nextAdminStatus(detail.status)}>
-                      {nextAdminStatus(detail.status)
-                        ? `Move to ${statusLabel(nextAdminStatus(detail.status) ?? "")}`
-                        : "No further step available"}
-                    </Button>
-                  </form>
-                </Card>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ---------------- Billing ---------------- */}
-      {tab === "billing" && (
-        <div className="space-y-4">
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card>
-              <CardHeader title="AMC plans" description="Create and deactivate global plans." />
-              <div className="space-y-1.5">
-                {plans.map((p) => (
-                  <div key={p.planId} className="flex flex-wrap items-center gap-2 rounded-lg border border-line px-3 py-2 text-[12px]">
-                    <span className="min-w-0 flex-1 truncate font-medium text-ink">{p.name}</span>
-                    <span className="text-ink-muted">₹{p.price} / {p.durationMonths}mo</span>
-                    <Badge tone={p.status === "active" ? "green" : "gray"}>{p.status}</Badge>
-                    <Button size="sm" variant="outline" onClick={async () => {
-                      await run(() => adminApi.updatePlan(p.planId, { status: p.status === "active" ? "inactive" : "active" }));
-                      const result = await run(() => adminApi.plans());
-                      if (result) setPlans(result.plans);
-                    }}>{p.status === "active" ? "Deactivate" : "Activate"}</Button>
-                  </div>
-                ))}
-              </div>
-              <form className="mt-4 space-y-2 border-t border-line pt-4" onSubmit={async (e) => {
-                e.preventDefault();
-                const created = await run(() => adminApi.createPlan({
-                  name: planDraft.name.trim(),
-                  price: Number(planDraft.price),
-                  durationMonths: Number(planDraft.durationMonths),
-                  coverage: planDraft.coverage.trim(),
-                }));
-                if (created) {
-                  setPlanDraft({ name: "", price: "", durationMonths: "12", coverage: "" });
-                  const result = await run(() => adminApi.plans());
-                  if (result) setPlans(result.plans);
-                }
-              }}>
-                <Input label="Plan name" value={planDraft.name} onChange={(e) => setPlanDraft({ ...planDraft, name: e.target.value })} required />
-                <div className="grid grid-cols-2 gap-2">
-                  <Input label="Price" type="number" min={0} value={planDraft.price} onChange={(e) => setPlanDraft({ ...planDraft, price: e.target.value })} required />
-                  <Input label="Months" type="number" min={1} value={planDraft.durationMonths} onChange={(e) => setPlanDraft({ ...planDraft, durationMonths: e.target.value })} required />
                 </div>
-                <Input label="Coverage" value={planDraft.coverage} onChange={(e) => setPlanDraft({ ...planDraft, coverage: e.target.value })} />
-                <Button type="submit" size="sm">Add plan</Button>
-              </form>
-            </Card>
+              )}
+            </div>
 
-            <Card>
-              <CardHeader title="Service pricing" description="Standard rates for service work." />
-              <div className="space-y-1.5">
-                {prices.map((p) => (
-                  <div key={p.priceId} className="flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-[12px]">
-                    <span className="min-w-0 flex-1 truncate text-ink">{p.serviceType}</span>
-                    <span className="text-ink-muted">₹{p.price}</span>
-                    <Badge tone={p.status === "active" ? "green" : "gray"}>{p.status}</Badge>
-                  </div>
-                ))}
+            {/* ---------------- Status control ---------------- */}
+            <div className="rounded-xl border border-line p-3">
+              <p className="text-[13px] font-semibold text-ink">Update request status</p>
+              <div className="mt-2 flex flex-wrap items-end gap-2">
+                <Select
+                  label="Move to"
+                  value={statusDraft}
+                  onChange={(e) => setStatusDraft(e.target.value)}
+                  placeholder="Choose a status"
+                  options={STATUS_OPTIONS}
+                  className="w-52"
+                />
+                <Textarea
+                  label="Remarks (optional)"
+                  value={statusRemarks}
+                  onChange={(e) => setStatusRemarks(e.target.value)}
+                  rows={1}
+                  className="min-w-56 flex-1"
+                />
+                <Button loading={updating} disabled={!statusDraft} onClick={() => void updateStatus()}>
+                  Update
+                </Button>
               </div>
-              <form className="mt-4 flex gap-2 border-t border-line pt-4" onSubmit={async (e) => {
-                e.preventDefault();
-                const created = await run(() => adminApi.createPrice({
-                  serviceType: priceDraft.serviceType.trim(),
-                  price: Number(priceDraft.price),
-                }));
-                if (created) {
-                  setPriceDraft({ serviceType: "", price: "" });
-                  const result = await run(() => adminApi.prices());
-                  if (result) setPrices(result.prices);
-                }
-              }}>
-                <Input label="Service type" value={priceDraft.serviceType} onChange={(e) => setPriceDraft({ ...priceDraft, serviceType: e.target.value })} required />
-                <Input label="Price" type="number" min={0} value={priceDraft.price} onChange={(e) => setPriceDraft({ ...priceDraft, price: e.target.value })} required />
-                <div className="self-end"><Button type="submit" size="sm">Add</Button></div>
-              </form>
-            </Card>
+              <p className="mt-1 text-[10px] text-ink-faint">
+                The server enforces the allowed status transitions; illegal moves are rejected.
+              </p>
+            </div>
+
+            {/* ---------------- Timeline ---------------- */}
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Status history</p>
+              <ol className="mt-1.5 space-y-1.5">
+                {detail.timeline.map((event, index) => (
+                  <li key={index} className="rounded-lg border border-line px-3 py-2 text-[12px]">
+                    <p className="flex flex-wrap items-center gap-2">
+                      <Badge tone={STATUS_TONE[event.status] ?? "gray"}>
+                        {event.fromStatus
+                          ? `${STATUS_LABEL[event.fromStatus] ?? event.fromStatus} → ${STATUS_LABEL[event.status] ?? event.status}`
+                          : STATUS_LABEL[event.status] ?? event.status}
+                      </Badge>
+                      <span className="text-ink-faint">{formatDate(event.at)}</span>
+                    </p>
+                    <p className="mt-0.5 text-ink-muted">
+                      By {event.actor} ({event.actorRole})
+                      {event.remarks ? ` · ${event.remarks}` : ""}
+                    </p>
+                  </li>
+                ))}
+                {detail.timeline.length === 0 && <li className="text-[12px] text-ink-muted">No events yet.</li>}
+              </ol>
+            </div>
+
+            {detail.report && (
+              <div className="rounded-lg border border-line bg-surface-alt p-3 text-[12px]">
+                <p className="flex items-center gap-1 font-semibold text-ink">
+                  <Wrench className="h-3.5 w-3.5" aria-hidden /> Repair report
+                </p>
+                <p className="mt-1 text-ink-muted">{detail.report.diagnosis}</p>
+                <p className="text-ink-muted">{detail.report.workPerformed}</p>
+              </div>
+            )}
           </div>
-
-          <Card padded={false}>
-            <div className="p-5"><CardHeader title="Customer AMC records" description="Company-scoped contracts." /></div>
-            {amcs.length === 0 ? (
-              <div className="px-5 pb-5"><EmptyState title="No AMC records" description="Create one below." /></div>
-            ) : (
-              <Table>
-                <THead columns={[{ label: "Customer" }, { label: "Plan" }, { label: "Period" }, { label: "Price" }, { label: "Status" }]} />
-                <TBody>
-                  {amcs.map((a) => (
-                    <Tr key={a.recordId}>
-                      <Td className="text-xs">{a.customerName}</Td>
-                      <Td className="font-mono text-xs">{a.planId}</Td>
-                      <Td className="text-xs">{formatDate(a.startDate)} – {formatDate(a.endDate)}</Td>
-                      <Td className="text-xs">₹{a.price}</Td>
-                      <Td><Badge tone={a.status === "active" ? "green" : a.status === "expired" ? "amber" : "gray"}>{a.status}</Badge></Td>
-                    </Tr>
-                  ))}
-                </TBody>
-              </Table>
-            )}
-            <form className="grid gap-2 p-5 sm:grid-cols-2 lg:grid-cols-4" onSubmit={async (e) => {
-              e.preventDefault();
-              const created = await run(() => adminApi.createAmc({
-                oemCompanyId: amcDraft.oemCompanyId,
-                customerRef: amcDraft.customerRef.trim(),
-                customerName: amcDraft.customerName.trim(),
-                planId: amcDraft.planId,
-                startDate: amcDraft.startDate,
-                endDate: amcDraft.endDate,
-                price: Number(amcDraft.price),
-              }));
-              if (created) {
-                const result = await run(() => adminApi.amcRecords());
-                if (result) setAmcs(result.records);
-              }
-            }}>
-              <Select label="Company" value={amcDraft.oemCompanyId} onChange={(e) => setAmcDraft({ ...amcDraft, oemCompanyId: e.target.value })} placeholder="Select company" options={companies.map((c) => ({ value: c.companyId, label: c.name }))} required />
-              <Input label="Customer name" value={amcDraft.customerName} onChange={(e) => setAmcDraft({ ...amcDraft, customerName: e.target.value })} required />
-              <Input label="Customer ref" value={amcDraft.customerRef} onChange={(e) => setAmcDraft({ ...amcDraft, customerRef: e.target.value })} required />
-              <Select label="Plan" value={amcDraft.planId} onChange={(e) => setAmcDraft({ ...amcDraft, planId: e.target.value })} placeholder="Select plan" options={plans.map((p) => ({ value: p.planId, label: p.name }))} required />
-              <Input label="Start date" type="date" value={amcDraft.startDate} onChange={(e) => setAmcDraft({ ...amcDraft, startDate: e.target.value })} required />
-              <Input label="End date" type="date" value={amcDraft.endDate} onChange={(e) => setAmcDraft({ ...amcDraft, endDate: e.target.value })} required />
-              <Input label="Price" type="number" min={0} value={amcDraft.price} onChange={(e) => setAmcDraft({ ...amcDraft, price: e.target.value })} required />
-              <div className="self-end"><Button type="submit" size="sm">Create AMC</Button></div>
-            </form>
-          </Card>
-
-          <Card padded={false}>
-            <div className="p-5"><CardHeader title="Invoices" description="Payment status management." /></div>
-            {invoices.length === 0 ? (
-              <div className="px-5 pb-5"><EmptyState title="No invoices" description="Create one below." /></div>
-            ) : (
-              <Table>
-                <THead columns={[{ label: "Invoice" }, { label: "Customer" }, { label: "Amount" }, { label: "Due" }, { label: "Payment" }, { label: "" }]} />
-                <TBody>
-                  {invoices.map((inv) => (
-                    <Tr key={inv.invoiceNumber}>
-                      <Td className="font-mono text-xs text-brand-700">{inv.invoiceNumber}</Td>
-                      <Td className="text-xs">{inv.customerName}</Td>
-                      <Td className="text-xs">₹{inv.totalAmount}</Td>
-                      <Td className="text-xs">{formatDate(inv.dueDate)}</Td>
-                      <Td><Badge tone={paymentTone(inv.paymentStatus)}>{inv.paymentStatus.replace(/_/g, " ")}</Badge></Td>
-                      <Td>
-                        <Select
-                          aria-label={`Payment status for ${inv.invoiceNumber}`}
-                          value={inv.paymentStatus}
-                          onChange={async (e) => {
-                            const updated = await run(() => adminApi.setInvoiceStatus(inv.invoiceNumber, e.target.value));
-                            if (updated) {
-                              const result = await run(() => adminApi.invoices());
-                              if (result) setInvoices(result.invoices);
-                            }
-                          }}
-                          options={["pending", "paid", "partially_paid", "cancelled"].map((s) => ({ value: s, label: s.replace(/_/g, " ") }))}
-                          className="w-36"
-                        />
-                      </Td>
-                    </Tr>
-                  ))}
-                </TBody>
-              </Table>
-            )}
-            <form className="grid gap-2 p-5 sm:grid-cols-2 lg:grid-cols-4" onSubmit={async (e) => {
-              e.preventDefault();
-              const amount = Number(invoiceDraft.amount);
-              const tax = Number(invoiceDraft.tax);
-              const created = await run(() => adminApi.createInvoice({
-                oemCompanyId: invoiceDraft.oemCompanyId,
-                customerRef: invoiceDraft.customerRef.trim(),
-                customerName: invoiceDraft.customerName.trim(),
-                lineItemDescription: invoiceDraft.lineItemDescription.trim(),
-                amount,
-                tax,
-                totalAmount: amount + tax,
-                dueDate: invoiceDraft.dueDate,
-                serviceRequestId: detail?.requestId || undefined,
-              }));
-              if (created) {
-                const result = await run(() => adminApi.invoices());
-                if (result) setInvoices(result.invoices);
-              }
-            }}>
-              <Select label="Company" value={invoiceDraft.oemCompanyId} onChange={(e) => setInvoiceDraft({ ...invoiceDraft, oemCompanyId: e.target.value })} placeholder="Select company" options={companies.map((c) => ({ value: c.companyId, label: c.name }))} required />
-              <Input label="Customer name" value={invoiceDraft.customerName} onChange={(e) => setInvoiceDraft({ ...invoiceDraft, customerName: e.target.value })} required />
-              <Input label="Customer ref" value={invoiceDraft.customerRef} onChange={(e) => setInvoiceDraft({ ...invoiceDraft, customerRef: e.target.value })} required />
-              <Input label="Line item" value={invoiceDraft.lineItemDescription} onChange={(e) => setInvoiceDraft({ ...invoiceDraft, lineItemDescription: e.target.value })} required />
-              <Input label="Amount" type="number" min={0} value={invoiceDraft.amount} onChange={(e) => setInvoiceDraft({ ...invoiceDraft, amount: e.target.value })} required />
-              <Input label="Tax" type="number" min={0} value={invoiceDraft.tax} onChange={(e) => setInvoiceDraft({ ...invoiceDraft, tax: e.target.value })} />
-              <Input label="Due date" type="date" value={invoiceDraft.dueDate} onChange={(e) => setInvoiceDraft({ ...invoiceDraft, dueDate: e.target.value })} required />
-              <div className="self-end"><Button type="submit" size="sm">Create invoice</Button></div>
-            </form>
-          </Card>
-        </div>
-      )}
+        )}
+      </Modal>
     </div>
   );
 }
 
-function ClockIcon() {
-  return <CalendarClock className="h-4 w-4" aria-hidden />;
-}
-
-function noteError(detail: ServiceRequest) {
-  if (detail.latitude == null || detail.longitude == null) {
-    return (
-      <p className="mt-2 flex items-center gap-1 text-[12px] text-warning-700">
-        <MapPin className="h-3 w-3" aria-hidden /> This request has no GPS coordinates for nearby search.
-      </p>
-    );
-  }
-  return null;
-}
-
-function nextAdminStatus(status: string): string | null {
-  const chain = ["submitted", "under_review", "assigned", "in_progress", "report_submitted", "completed"];
-  const index = chain.indexOf(status);
-  if (index < 0 || index >= chain.length - 1) return null;
-  return chain[index + 1];
+function InfoTile({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-line bg-surface-alt px-3 py-2">
+      <p className="text-[10px] uppercase tracking-wide text-ink-faint">{label}</p>
+      <p className="mt-0.5 truncate text-[13px] font-medium text-ink">{value}</p>
+    </div>
+  );
 }

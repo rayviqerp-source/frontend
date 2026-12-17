@@ -1,211 +1,477 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Building2, Download, Plus, ShieldCheck, Users } from "lucide-react";
-import { useStore } from "@/lib/store";
-import { Badge } from "@/components/ui/badge";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { Building2, FileText, Plus } from "lucide-react";
+import { useAdminBackend } from "@/lib/use-admin-backend";
+import { useBackendQuery } from "@/lib/use-backend";
+import { adminApi, type AmcRecord, type OemCompany } from "@/lib/api";
+import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { PageHeader, StatCard } from "@/components/ui/card";
-import { Input, Select } from "@/components/ui/form";
+import { PageHeader } from "@/components/ui/card";
+import { Input, Select, Textarea } from "@/components/ui/form";
 import { Modal } from "@/components/ui/modal";
-import { Pagination, SearchInput, Table, TBody, Td, THead, Tr } from "@/components/ui/table";
-import { EmptyState } from "@/components/ui/states";
-import { Breadcrumbs } from "@/components/breadcrumbs";
-import { downloadCsv, formatDate } from "@/lib/utils";
+import { EmptyState, ErrorState, LoadingScreen, TableSkeleton } from "@/components/ui/states";
+import { SearchInput, Table, TBody, Td, THead, Tr } from "@/components/ui/table";
+import { formatDate, initials } from "@/lib/utils";
 
-const PAGE_SIZE = 10;
-
-const SUB_TONE: Record<string, "green" | "blue" | "red" | "gray"> = {
-  active: "green",
-  trial: "blue",
-  past_due: "red",
-  cancelled: "gray",
+const VERIFICATION_TONE: Record<string, Tone> = {
+  pending: "amber",
+  approved: "green",
+  rejected: "red",
+  suspended: "red",
 };
 
-export default function AdminOemsPage() {
-  const router = useRouter();
-  const { state, addOem, toast } = useStore();
+const VERIFICATION_LABEL: Record<string, string> = {
+  pending: "Pending review",
+  approved: "Approved",
+  rejected: "Rejected",
+  suspended: "Suspended",
+};
+
+const EMPTY_FORM = {
+  name: "",
+  contactPerson: "",
+  email: "",
+  phone: "",
+  city: "",
+  state: "",
+  gstNumber: "",
+  businessDetails: "",
+};
+
+export default function AdminOemPartnersPage() {
+  const { isAdminUi, adminSession, connecting, failed, backendReady } = useAdminBackend();
+  const { run, error } = useBackendQuery();
+
+  const [companies, setCompanies] = useState<OemCompany[]>([]);
+  const [amcRecords, setAmcRecords] = useState<AmcRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [verification, setVerification] = useState("");
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("");
-  const [page, setPage] = useState(1);
-  const [addOpen, setAddOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", shortName: "", industry: "", hqCity: "", hqState: "", contactName: "", contactEmail: "", contactPhone: "" });
+
+  const [selected, setSelected] = useState<OemCompany | null>(null);
+  const [remarks, setRemarks] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const [registerOpen, setRegisterOpen] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
+
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState("oem_admin");
+  const [inviteToken, setInviteToken] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const [companyResult, amcResult] = await Promise.all([
+      run(() => adminApi.companies({ verificationStatus: verification || undefined })),
+      run(() => adminApi.amcRecords()),
+    ]);
+    setLoading(false);
+    if (companyResult) setCompanies(companyResult.companies);
+    if (amcResult) setAmcRecords(amcResult.records);
+  }, [run, verification]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial backend data fetch on mount
+    if (adminSession) void load();
+  }, [adminSession, load]);
+
+  const amcByCompany = useMemo(() => {
+    const map = new Map<string, { total: number; active: number }>();
+    for (const record of amcRecords) {
+      const entry = map.get(record.oemCompanyId) ?? { total: 0, active: 0 };
+      entry.total += 1;
+      if (record.status === "active") entry.active += 1;
+      map.set(record.oemCompanyId, entry);
+    }
+    return map;
+  }, [amcRecords]);
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return state.oems
-      .filter((o) => {
-        if (status && o.status !== status) return false;
-        if (!q) return true;
-        return (
-          o.name.toLowerCase().includes(q) ||
-          o.shortName.toLowerCase().includes(q) ||
-          o.hqCity.toLowerCase().includes(q) ||
-          o.industry.toLowerCase().includes(q)
-        );
-      })
-      .map((o) => {
-        const subscription = state.subscriptions.find((s) => s.oemId === o.id);
-        const plan = state.plans.find((p) => p.id === o.planId);
-        const tickets = state.tickets.filter((t) => t.oemId === o.id);
-        const users = state.users.filter((u) => u.oemId === o.id);
-        const openTickets = tickets.filter((t) => t.status !== "completed" && t.status !== "closed");
-        return { o, subscription, plan, tickets, users, openTickets };
-      })
-      .sort((a, b) => a.o.name.localeCompare(b.o.name));
-  }, [state.oems, state.subscriptions, state.plans, state.tickets, state.users, query, status]);
-
-  const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const paged = rows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
-
-  const active = rows.filter((r) => r.o.status === "active").length;
-  const trial = rows.filter((r) => r.subscription?.status === "trial" || r.o.status === "onboarding").length;
-  const seats = rows.reduce((sum, r) => sum + (r.subscription?.seatsUsed ?? 0), 0);
-
-  const exportRows = () =>
-    downloadCsv(
-      "rayviq-oems",
-      rows.map((r) => ({
-        id: r.o.id,
-        name: r.o.name,
-        shortName: r.o.shortName,
-        status: r.o.status,
-        industry: r.o.industry,
-        hq: `${r.o.hqCity}, ${r.o.hqState}`,
-        plan: r.plan?.name ?? r.o.planId,
-        subscription: r.subscription?.status ?? r.o.subscriptionStatus,
-        seatsUsed: r.subscription?.seatsUsed ?? 0,
-        tickets: r.tickets.length,
-        openTickets: r.openTickets.length,
-        goLive: r.o.goLiveDate,
-      })),
+    if (!q) return companies;
+    return companies.filter((company) =>
+      [company.name, company.companyId, company.contactPerson, company.email, company.city, company.phone]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(q)),
     );
+  }, [companies, query]);
 
-  const submit = () => {
-    if (!form.name.trim()) {
-      toast("OEM name is required", { tone: "error" });
-      return;
+  const decide = async (decision: "approved" | "rejected" | "suspended") => {
+    if (!selected) return;
+    setBusy(true);
+    const updated = await run(() => adminApi.verifyCompany(selected.companyId, decision, remarks.trim() || undefined));
+    setBusy(false);
+    if (updated) {
+      setSelected(updated);
+      setRemarks("");
+      await load();
     }
-    addOem({
-      name: form.name.trim(),
-      shortName: form.shortName.trim() || undefined,
-      industry: form.industry.trim() || undefined,
-      hqCity: form.hqCity.trim() || undefined,
-      hqState: form.hqState.trim() || undefined,
-      contactName: form.contactName.trim() || undefined,
-      contactEmail: form.contactEmail.trim() || undefined,
-      contactPhone: form.contactPhone.trim() || undefined,
-    });
-    setAddOpen(false);
-    setForm({ name: "", shortName: "", industry: "", hqCity: "", hqState: "", contactName: "", contactEmail: "", contactPhone: "" });
   };
+
+  const register = async () => {
+    setBusy(true);
+    const created = await run(() =>
+      adminApi.createCompany({
+        name: form.name.trim(),
+        contactPerson: form.contactPerson.trim() || undefined,
+        email: form.email.trim() || undefined,
+        phone: form.phone.trim() || undefined,
+        city: form.city.trim() || undefined,
+        state: form.state.trim() || undefined,
+        gstNumber: form.gstNumber.trim() || undefined,
+        businessDetails: form.businessDetails.trim() || undefined,
+      }),
+    );
+    setBusy(false);
+    if (created) {
+      setRegisterOpen(false);
+      setForm(EMPTY_FORM);
+      await load();
+    }
+  };
+
+  const invite = async () => {
+    if (!selected) return;
+    setBusy(true);
+    const result = await run(() => adminApi.invite(selected.companyId, inviteEmail.trim(), inviteRole));
+    setBusy(false);
+    if (result) {
+      setInviteToken(result.token);
+      setInviteEmail("");
+    }
+  };
+
+  if (!backendReady) return <LoadingScreen label="Preparing control centre…" />;
+  if (!isAdminUi) {
+    return (
+      <ErrorState
+        title="Super Admin access required"
+        description="OEM partner onboarding is a RAYVIQ platform-admin responsibility."
+      />
+    );
+  }
+  if (!adminSession) {
+    return connecting ? (
+      <LoadingScreen label="Connecting Super Admin session…" />
+    ) : (
+      <ErrorState
+        title="Backend session unavailable"
+        description="The RAYVIQ API could not be reached for this Super Admin session."
+        action={
+          failed ? (
+            <Link href="/admin-login">
+              <Button>Go to Super Admin sign-in</Button>
+            </Link>
+          ) : undefined
+        }
+      />
+    );
+  }
+
+  const selectedVerification = selected?.verificationStatus ?? "approved";
 
   return (
     <div>
       <PageHeader
-        title="OEM organisations"
-        description="Tenant configuration for every inverter manufacturer on the platform: subscription, seats, regions and live service activity."
-        breadcrumbs={<Breadcrumbs />}
+        title="OEM partners"
+        description="Solar companies and OEM vendors on RAYVIQ. Approved partners can sign in to their dashboard and raise service requests."
         actions={
-          <>
-            <Button variant="outline" onClick={exportRows}><Download className="h-4 w-4" aria-hidden /> Export</Button>
-            <Button onClick={() => setAddOpen(true)}><Plus className="h-4 w-4" aria-hidden /> Add OEM</Button>
-          </>
+          <Button onClick={() => setRegisterOpen(true)}>
+            <Plus className="h-4 w-4" aria-hidden /> Register OEM
+          </Button>
         }
       />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="OEM organisations" value={rows.length} hint={`${active} active · ${trial} trial / onboarding`} icon={<Building2 className="h-4 w-4" />} tone="brand" />
-        <StatCard label="Active subscriptions" value={rows.filter((r) => r.subscription?.status === "active").length} hint={`${rows.filter((r) => r.subscription?.status === "past_due").length} past due`} icon={<ShieldCheck className="h-4 w-4" />} tone="success" />
-        <StatCard label="Seats in use" value={seats} hint={`${rows.reduce((sum, r) => sum + r.o.seats, 0)} contracted`} icon={<Users className="h-4 w-4" />} />
-        <StatCard label="Platform tickets" value={rows.reduce((sum, r) => sum + r.tickets.length, 0)} hint={`${rows.reduce((sum, r) => sum + r.openTickets.length, 0)} currently open`} icon={<Building2 className="h-4 w-4" />} />
-      </div>
+      {error && (
+        <div className="mb-4">
+          <ErrorState description={error} />
+        </div>
+      )}
 
       <div className="mb-4 flex flex-wrap items-end gap-2">
-        <SearchInput value={query} onChange={(v) => { setQuery(v); setPage(1); }} placeholder="Search OEM, industry or city…" className="w-full sm:w-80" />
+        <SearchInput
+          value={query}
+          onChange={setQuery}
+          placeholder="Search company, contact, city or id…"
+          className="w-full sm:w-80"
+        />
         <Select
-          value={status}
-          onChange={(e) => { setStatus(e.target.value); setPage(1); }}
-          placeholder="All tenant statuses"
+          value={verification}
+          onChange={(e) => setVerification(e.target.value)}
+          placeholder="All verification states"
           options={[
-            { value: "active", label: "Active" },
-            { value: "onboarding", label: "Onboarding" },
+            { value: "approved", label: "Approved" },
+            { value: "pending", label: "Pending review" },
+            { value: "rejected", label: "Rejected" },
             { value: "suspended", label: "Suspended" },
           ]}
-          className="w-48"
+          className="w-56"
         />
-        <span className="ml-auto pb-1 text-[11px] text-ink-faint">{rows.length} organisations</span>
+        <span className="ml-auto pb-1 text-[11px] text-ink-faint">{rows.length} partners</span>
       </div>
 
       <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
-        {rows.length === 0 ? (
+        {loading && rows.length === 0 ? (
+          <TableSkeleton rows={5} cols={6} />
+        ) : rows.length === 0 ? (
           <div className="p-4">
-            <EmptyState icon={<Building2 className="h-5 w-5" />} title="No OEMs match" description="Try a different name, industry or tenant status." />
+            <EmptyState
+              icon={<Building2 className="h-5 w-5" />}
+              title="No OEM partners"
+              description="Register the first OEM partner to start receiving service requests."
+              action={<Button size="sm" onClick={() => setRegisterOpen(true)}>Register OEM</Button>}
+            />
           </div>
         ) : (
-          <>
-            <Table>
-              <THead columns={[{ label: "OEM" }, { label: "Status" }, { label: "HQ / industry" }, { label: "Plan" }, { label: "Seats" }, { label: "Tickets" }, { label: "Go live" }, { label: "Subscription" }]} />
-              <TBody>
-                {paged.map((r) => (
-                  <Tr key={r.o.id} onClick={() => router.push(`/admin/oems/${r.o.id}`)}>
+          <Table>
+            <THead
+              columns={[
+                { label: "Company" },
+                { label: "Contact" },
+                { label: "Location" },
+                { label: "Registered" },
+                { label: "AMC / subscription" },
+                { label: "Verification" },
+                { label: "Actions" },
+              ]}
+            />
+            <TBody>
+              {rows.map((company) => {
+                const amc = amcByCompany.get(company.companyId);
+                return (
+                  <Tr key={company.companyId}>
                     <Td>
-                      <div className="flex items-center gap-2">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold text-white" style={{ backgroundColor: r.o.logoColor }}>
-                          {r.o.shortName.slice(0, 2).toUpperCase()}
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-600 text-[10px] font-bold text-white">
+                          {initials(company.name)}
                         </span>
-                        <span>
-                          <span className="block text-[13px] font-medium text-ink">{r.o.name}</span>
-                          <span className="block font-mono text-[10px] text-ink-faint">{r.o.id}</span>
-                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-medium text-ink">{company.name}</p>
+                          <p className="truncate font-mono text-[10px] text-ink-faint">{company.companyId}</p>
+                        </div>
                       </div>
                     </Td>
-                    <Td><Badge tone={r.o.status === "active" ? "green" : r.o.status === "onboarding" ? "blue" : "red"} dot>{r.o.status}</Badge></Td>
-                    <Td><span className="text-[12px] text-ink-soft">{r.o.hqCity}, {r.o.hqState}<br /><span className="text-[11px] text-ink-faint">{r.o.industry}</span></span></Td>
-                    <Td><span className="text-[12px] text-ink-soft">{r.plan?.name ?? r.o.planId}</span></Td>
-                    <Td><span className="text-[12px] text-ink-soft">{r.subscription?.seatsUsed ?? 0}/{r.o.seats}</span></Td>
-                    <Td>
-                      <span className="text-[12px] text-ink-soft">{r.tickets.length}</span>
-                      {r.openTickets.length > 0 && <span className="block text-[10px] text-warning-600">{r.openTickets.length} open</span>}
+                    <Td className="text-xs">
+                      {company.contactPerson || "—"}
+                      <span className="block text-[10px] text-ink-faint">{company.email || company.phone || ""}</span>
                     </Td>
-                    <Td><span className="text-[11px] text-ink-faint">{formatDate(r.o.goLiveDate)}</span></Td>
-                    <Td><Badge tone={SUB_TONE[r.subscription?.status ?? r.o.subscriptionStatus] ?? "gray"}>{(r.subscription?.status ?? r.o.subscriptionStatus).replace(/_/g, " ")}</Badge></Td>
+                    <Td className="text-xs">
+                      {company.city || "—"}
+                      {company.state ? <span className="block text-[10px] text-ink-faint">{company.state}</span> : null}
+                    </Td>
+                    <Td className="whitespace-nowrap text-xs text-ink-muted">{formatDate(company.createdAt)}</Td>
+                    <Td className="text-xs">
+                      {amc ? (
+                        <>
+                          {amc.active} active
+                          <span className="block text-[10px] text-ink-faint">{amc.total} AMC records</span>
+                        </>
+                      ) : (
+                        <span className="text-ink-faint">No AMC</span>
+                      )}
+                    </Td>
+                    <Td>
+                      <Badge tone={VERIFICATION_TONE[company.verificationStatus ?? "approved"] ?? "gray"} dot>
+                        {VERIFICATION_LABEL[company.verificationStatus ?? "approved"] ?? company.verificationStatus}
+                      </Badge>
+                      <span className="mt-1 block text-[10px] text-ink-faint">tenant: {company.status}</span>
+                    </Td>
+                    <Td>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setSelected(company);
+                          setRemarks("");
+                          setInviteToken(null);
+                        }}
+                      >
+                        View details
+                      </Button>
+                    </Td>
                   </Tr>
-                ))}
-              </TBody>
-            </Table>
-            <Pagination page={safePage} totalPages={totalPages} total={rows.length} onPage={setPage} pageSizeLabel={`${PAGE_SIZE} per page`} />
-          </>
+                );
+              })}
+            </TBody>
+          </Table>
         )}
       </div>
 
+      {/* ---------------- Company details / verification ---------------- */}
       <Modal
-        open={addOpen}
-        onClose={() => setAddOpen(false)}
-        title="Add OEM organisation"
-        description="Create a tenant record. The demo store persists it locally in this browser."
+        open={Boolean(selected)}
+        onClose={() => setSelected(null)}
+        title={selected ? `${selected.name} · ${selected.companyId}` : "OEM partner"}
+        description="Company details, documents and onboarding decision."
+        size="xl"
+        footer={
+          selected ? (
+            <div className="flex w-full flex-wrap items-center justify-end gap-2">
+              {selectedVerification === "approved" ? (
+                <Button
+                  variant="outline"
+                  loading={busy}
+                  onClick={() => void decide("suspended")}
+                  disabled={!remarks.trim()}
+                  title="Add remarks first"
+                >
+                  Suspend OEM
+                </Button>
+              ) : (
+                <Button
+                  variant="danger"
+                  loading={busy}
+                  onClick={() => void decide("rejected")}
+                  disabled={!remarks.trim()}
+                  title="Add remarks first"
+                >
+                  Reject OEM
+                </Button>
+              )}
+              {selectedVerification !== "approved" && (
+                <Button loading={busy} onClick={() => void decide("approved")}>
+                  Approve OEM
+                </Button>
+              )}
+            </div>
+          ) : null
+        }
+      >
+        {selected && (
+          <div className="space-y-5">
+            <div className="grid gap-2 sm:grid-cols-3">
+              <InfoTile label="Contact person" value={selected.contactPerson || "Not provided"} />
+              <InfoTile label="Email" value={selected.email || "Not provided"} />
+              <InfoTile label="Mobile" value={selected.phone || "Not provided"} />
+              <InfoTile label="Location" value={[selected.city, selected.state].filter(Boolean).join(", ") || "Not provided"} />
+              <InfoTile label="GST number" value={selected.gstNumber || "Not provided"} />
+              <InfoTile label="Registered" value={formatDate(selected.createdAt)} />
+            </div>
+
+            <div className="rounded-lg border border-line bg-surface-alt px-3 py-2">
+              <p className="text-[10px] uppercase tracking-wide text-ink-faint">Business details</p>
+              <p className="mt-0.5 text-[13px] leading-5 text-ink">
+                {selected.businessDetails || "No business details recorded."}
+              </p>
+            </div>
+
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">Documents</p>
+              {(selected.documents ?? []).length === 0 ? (
+                <p className="mt-1 text-[12px] text-ink-muted">No documents uploaded by this OEM.</p>
+              ) : (
+                <ul className="mt-1.5 divide-y divide-line rounded-lg border border-line">
+                  {(selected.documents ?? []).map((document) => (
+                    <li key={`${document.name}-${document.url}`} className="flex items-center gap-2 px-3 py-2 text-[12px]">
+                      <FileText className="h-3.5 w-3.5 text-ink-faint" aria-hidden />
+                      <span className="min-w-0 flex-1 truncate text-ink">{document.name}</span>
+                      <Badge tone="gray">{document.type.replace(/_/g, " ")}</Badge>
+                      <a href={document.url} target="_blank" rel="noreferrer" className="text-brand-700 underline">
+                        Review
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {selected.verifiedAt && (
+              <p className="rounded-lg bg-surface-alt px-3 py-2 text-[12px] text-ink-muted">
+                Last decision {formatDate(selected.verifiedAt)}
+                {selected.verifiedBy ? ` by ${selected.verifiedBy}` : ""}
+                {selected.verificationRemarks ? ` · ${selected.verificationRemarks}` : ""}
+              </p>
+            )}
+
+            <div className="rounded-lg border border-line p-3">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+                Invite an OEM employee
+              </p>
+              <div className="mt-2 flex flex-wrap items-end gap-2">
+                <Input
+                  label="Work email"
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  className="min-w-56 flex-1"
+                />
+                <Select
+                  label="Role"
+                  value={inviteRole}
+                  onChange={(e) => setInviteRole(e.target.value)}
+                  options={[
+                    { value: "oem_admin", label: "OEM Admin" },
+                    { value: "oem_service_manager", label: "Service Manager" },
+                    { value: "oem_service_executive", label: "Service Executive" },
+                  ]}
+                  className="w-48"
+                />
+                <Button
+                  loading={busy}
+                  disabled={!inviteEmail.trim() || selectedVerification !== "approved"}
+                  title={selectedVerification !== "approved" ? "Approve the OEM first" : undefined}
+                  onClick={() => void invite()}
+                >
+                  Generate invitation
+                </Button>
+              </div>
+              {inviteToken && (
+                <div className="mt-2 rounded-lg border border-success-100 bg-success-50 p-2.5">
+                  <p className="text-[11px] font-medium text-success-700">Single-use token (expires in 7 days):</p>
+                  <code className="mt-1 block break-all rounded bg-surface px-2 py-1 text-[11px] text-ink">{inviteToken}</code>
+                </div>
+              )}
+            </div>
+
+            <Textarea
+              label="Decision remarks (required to reject or suspend)"
+              value={remarks}
+              onChange={(e) => setRemarks(e.target.value)}
+              rows={2}
+              placeholder="e.g. GST certificate does not match the registered name"
+            />
+          </div>
+        )}
+      </Modal>
+
+      {/* ---------------- Register a new OEM ---------------- */}
+      <Modal
+        open={registerOpen}
+        onClose={() => setRegisterOpen(false)}
+        title="Register OEM partner"
+        description="Admin-registered partners are approved immediately. Documents can be attached later by the OEM."
         size="lg"
         footer={
           <>
-            <Button variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button>
-            <Button onClick={submit}>Create OEM</Button>
+            <Button variant="outline" onClick={() => setRegisterOpen(false)}>Cancel</Button>
+            <Button loading={busy} disabled={!form.name.trim()} onClick={() => void register()}>
+              Register OEM
+            </Button>
           </>
         }
       >
         <div className="grid gap-3 sm:grid-cols-2">
-          <Input label="Legal name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Helios Solar Systems Pvt Ltd" className="sm:col-span-2" />
-          <Input label="Short name" value={form.shortName} onChange={(e) => setForm({ ...form, shortName: e.target.value })} placeholder="Helios" />
-          <Input label="Industry" value={form.industry} onChange={(e) => setForm({ ...form, industry: e.target.value })} placeholder="Solar inverter manufacturing" />
-          <Input label="HQ city" value={form.hqCity} onChange={(e) => setForm({ ...form, hqCity: e.target.value })} placeholder="Ahmedabad" />
-          <Input label="HQ state" value={form.hqState} onChange={(e) => setForm({ ...form, hqState: e.target.value })} placeholder="Gujarat" />
-          <Input label="Contact name" value={form.contactName} onChange={(e) => setForm({ ...form, contactName: e.target.value })} />
-          <Input label="Contact email" type="email" value={form.contactEmail} onChange={(e) => setForm({ ...form, contactEmail: e.target.value })} />
-          <Input label="Contact phone" value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} className="sm:col-span-2" />
+          <Input label="Company name" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className="sm:col-span-2" />
+          <Input label="Contact person" value={form.contactPerson} onChange={(e) => setForm({ ...form, contactPerson: e.target.value })} />
+          <Input label="Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+          <Input label="Mobile" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+          <Input label="GST number" value={form.gstNumber} onChange={(e) => setForm({ ...form, gstNumber: e.target.value })} />
+          <Input label="City" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+          <Input label="State" value={form.state} onChange={(e) => setForm({ ...form, state: e.target.value })} />
+          <Textarea label="Business details" value={form.businessDetails} onChange={(e) => setForm({ ...form, businessDetails: e.target.value })} rows={2} className="sm:col-span-2" />
         </div>
-        <p className="mt-3 text-[11px] text-ink-faint">Demo only — no real tenant provisioning or billing is triggered.</p>
       </Modal>
+    </div>
+  );
+}
+
+function InfoTile({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-line bg-surface-alt px-3 py-2">
+      <p className="text-[10px] uppercase tracking-wide text-ink-faint">{label}</p>
+      <p className="mt-0.5 truncate text-[13px] font-medium text-ink">{value}</p>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useIsomorphicLayoutEffect } from "@/lib/use-isomorphic-layout-effect";
 import { usePathname } from "next/navigation";
 import { useStore } from "@/lib/store";
 import { BottomNav } from "./bottom-nav";
@@ -28,8 +29,7 @@ export function BottomNavShell() {
   const pathname = usePathname();
   const { currentUser } = useStore();
   const [mounted, setMounted] = useState(false);
-  // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time mount flag, same pattern as the client header's hydration guard
-  useEffect(() => setMounted(true), []);
+  useIsomorphicLayoutEffect(() => setMounted(true), []);
 
   if (pathname.startsWith("/client")) return null;
   if (!mounted || !currentUser) return <ClientBottomNav />;

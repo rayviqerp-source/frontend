@@ -2,23 +2,34 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowRight, BadgeCheck, Building2, CheckCircle2, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { FileUpload, Input, Select } from "@/components/ui/form";
+import { FileUpload, Input } from "@/components/ui/form";
 import { Card, CardHeader } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 import { useStore } from "@/lib/store";
 import { useBackendSession } from "@/lib/backend-session";
-import { REPAIR_SERVICE_MODES, REPAIR_SPECIALITIES, ROLE_LABELS } from "@/lib/constants";
+import { REPAIR_SERVICE_MODES, REPAIR_SPECIALITIES } from "@/lib/constants";
+import { ACCOUNT_TYPE_LABELS } from "@/lib/account";
 import { registerAccount, uploadCompanyLogo } from "@/lib/api";
 
-/** Workspace roles a self-serve registration may pick (platform staff excluded). */
-const ROLE_OPTIONS = [
-  { value: "oem_admin", label: "OEM Admin", group: "OEM / company team" },
-  { value: "oem_service_manager", label: "Service Manager", group: "OEM / company team" },
-  { value: "oem_service_executive", label: "Service Executive", group: "OEM / company team" },
-  { value: "partner_manager", label: "Service Partner Manager", group: "Service partner" },
-  { value: "engineer", label: "Field Engineer", group: "Service partner" },
+type Choice = "engineer" | "oem";
+
+/** Two clear onboarding paths. Granular internal roles are derived, never picked. */
+const CHOICES: { value: Choice; title: string; description: string; icon: typeof Wrench }[] = [
+  {
+    value: "engineer",
+    title: "Engineer (Vendor) onboarding",
+    description: "Independent technician joining the RAYVIQ service network. Approval is handled by RAYVIQ Super Admin.",
+    icon: Wrench,
+  },
+  {
+    value: "oem",
+    title: "OEM / Vendor onboarding",
+    description: "Solar company or OEM partner using RAYVIQ's distributed technician network.",
+    icon: Building2,
+  },
 ];
 
 export default function RegisterPage() {
@@ -27,12 +38,19 @@ export default function RegisterPage() {
   const { signIn } = useBackendSession();
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState("");
+  const [choice, setChoice] = useState<Choice>("engineer");
+
+  /* Honour the onboarding tab chosen on the sign-in page (?choice=oem|engineer). */
+  useEffect(() => {
+    const selected = new URLSearchParams(window.location.search).get("choice");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync of the deep-linked onboarding tab
+    if (selected === "oem" || selected === "engineer") setChoice(selected);
+  }, []);
   const [form, setForm] = useState({
     company: "",
     name: "",
     email: "",
     phone: "",
-    role: "oem_admin",
     password: "",
     invitationToken: "",
     city: "",
@@ -45,8 +63,15 @@ export default function RegisterPage() {
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  const isEngineer = form.role === "engineer";
-  const isVendor = form.role === "partner_manager";
+  const isEngineer = choice === "engineer";
+  /* OEM invitation promotes a vendor account into a verified OEM company.
+     Without one, the account is registered as a service vendor. */
+  const effectiveRole = isEngineer
+    ? "engineer"
+    : form.invitationToken.trim()
+      ? "oem_admin"
+      : "partner_manager";
+  const isVendor = !isEngineer && effectiveRole === "partner_manager";
 
   const toggle = (key: "specialities" | "serviceModes", value: string) =>
     setForm((f) => ({
@@ -58,8 +83,6 @@ export default function RegisterPage() {
     e.preventDefault();
     const errs: Record<string, string> = {};
     if (!isEngineer && !form.company.trim()) errs.company = "Company name is required";
-    if (isEngineer && form.company.length > 0 && !form.company.trim())
-      errs.company = "Enter a valid company / partner name or leave it blank";
     if (!form.name.trim()) errs.name = "Full name is required";
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email)) errs.email = "Enter a valid email";
     if (form.phone.replace(/\D/g, "").length < 10) errs.phone = "Enter a valid phone number";
@@ -72,7 +95,6 @@ export default function RegisterPage() {
     setErrors(errs);
     if (Object.keys(errs).length > 0) return;
 
-    /* Create the real account in MongoDB via the backend. */
     setSubmitting(true);
     setServerError("");
     try {
@@ -103,25 +125,24 @@ export default function RegisterPage() {
         name: form.name.trim(),
         email: form.email.trim(),
         password: form.password,
-        role: form.role,
+        role: effectiveRole,
         company: form.company.trim(),
         phone: form.phone.trim(),
         city: form.city.trim() || undefined,
         state: form.state.trim() || undefined,
-        ...(form.role.startsWith("oem_")
+        ...(effectiveRole === "oem_admin"
           ? { invitationToken: form.invitationToken.trim() }
           : {}),
       });
       signIn(session);
-      /* Make the workspace role-based UI aware of the registered account. */
       const user = loginRemoteUser({
         email: form.email.trim(),
         name: form.name.trim(),
-        platformRole: session.user.platformRole ?? form.role,
+        platformRole: session.user.platformRole ?? effectiveRole,
         company: form.company.trim(),
       });
       toast(`Welcome, ${user.name.split(" ")[0]}`, {
-        description: `Account created — signed in as ${ROLE_LABELS[user.role]}.`,
+        description: `Account created — ${isEngineer ? "awaiting RAYVIQ approval" : "ready to use"}.`,
       });
       router.push("/dashboard");
     } catch (err) {
@@ -133,15 +154,62 @@ export default function RegisterPage() {
   return (
     <div>
       <div className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">
-          Create your workspace account
-        </h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">Join RAYVIQ</h1>
         <p className="mt-1.5 text-sm text-ink-muted">
-          OEM teams, service partners and field engineers — register to start
-          coordinating service tickets.
+          Choose one path. Customers sign up separately in the customer app.
         </p>
       </div>
-      <Card className="p-5">
+
+      {/* Two clear entry options */}
+      <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Account type">
+        {CHOICES.map((c) => {
+          const Icon = c.icon;
+          const active = choice === c.value;
+          return (
+            <button
+              key={c.value}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              onClick={() => {
+                setChoice(c.value);
+                setErrors({});
+                setServerError("");
+              }}
+              className={cn(
+                "flex items-start gap-3 rounded-2xl border p-4 text-left shadow-card transition-colors",
+                active
+                  ? "border-brand-400 bg-brand-50/60"
+                  : "border-line bg-surface hover:border-brand-200",
+              )}
+            >
+              <span
+                className={cn(
+                  "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                  active ? "bg-brand-600 text-white" : "bg-surface-alt text-ink-soft",
+                )}
+              >
+                <Icon className="h-5 w-5" aria-hidden />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[14px] font-semibold text-ink">{c.title}</span>
+                <span className="mt-0.5 block text-[12px] leading-5 text-ink-muted">{c.description}</span>
+              </span>
+              <span
+                className={cn(
+                  "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
+                  active ? "border-brand-600" : "border-line-strong",
+                )}
+                aria-hidden
+              >
+                {active && <span className="h-2 w-2 rounded-full bg-brand-600" />}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <Card className="mt-5 p-5">
         <form onSubmit={submit} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <Input
@@ -151,27 +219,33 @@ export default function RegisterPage() {
               value={form.company}
               onChange={(e) => setForm({ ...form, company: e.target.value })}
               error={errors.company}
-              placeholder={
-                isEngineer ? "e.g. Sunfield Services" : "e.g. Voltrix Energy Pvt Ltd"
-              }
+              placeholder={isEngineer ? "e.g. Sunfield Services" : "e.g. Voltrix Energy Pvt Ltd"}
             />
-            <Select
-              label="Join as"
-              value={form.role}
-              onChange={(e) => setForm({ ...form, role: e.target.value })}
-              options={ROLE_OPTIONS}
-            />
+            <div className="flex flex-col justify-end">
+              <div className="rounded-xl border border-line bg-surface-alt/60 px-3 py-2 text-[12px] text-ink-muted">
+                {isEngineer ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <BadgeCheck className="h-3.5 w-3.5 text-brand-600" aria-hidden />
+                    Account type: {ACCOUNT_TYPE_LABELS.engineer}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Building2 className="h-3.5 w-3.5 text-brand-600" aria-hidden />
+                    Account type: {ACCOUNT_TYPE_LABELS.oem}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
 
-          {form.role.startsWith("oem_") && (
+          {!isEngineer && (
             <div className="rounded-xl border border-brand-100 bg-brand-50/40 p-4">
               <Input
-                label="OEM invitation token"
-                hint="Required. Ask your OEM administrator for a single-use invitation."
+                label="OEM invitation token (optional)"
+                hint="Have a token from your OEM administrator? Enter it to register as a verified OEM company. Leave blank to register as a service vendor."
                 value={form.invitationToken}
                 onChange={(e) => setForm({ ...form, invitationToken: e.target.value })}
                 placeholder="Paste the invitation token"
-                required
               />
             </div>
           )}
@@ -257,7 +331,7 @@ export default function RegisterPage() {
               />
               <FileUpload
                 label="Company logo (optional)"
-                hint="PNG or JPG — shown on your repair vendor card. A branded initial tile is used if you skip this."
+                hint="PNG or JPG — shown on your repair vendor card."
                 accept="image/*"
                 prompt="Upload company logo"
                 onFiles={(names) => setForm((f) => ({ ...f, logoName: names[0] ?? "" }))}
@@ -268,7 +342,6 @@ export default function RegisterPage() {
               {form.logoDataUrl && (
                 <p className="flex items-center gap-2 text-[12px] text-success-700">
                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden /> {form.logoName || "Logo"} ready
-                  — will appear on your card
                 </p>
               )}
             </div>
@@ -320,16 +393,19 @@ export default function RegisterPage() {
             Create account <ArrowRight className="h-4 w-4" />
           </Button>
           <p className="text-center text-xs leading-5 text-ink-faint">
-            Your account is created in the RAYVIQ database. No verification email is sent in this demo.
+            Your account is created in the RAYVIQ database. Engineer accounts stay pending until Super Admin approves them.
           </p>
         </form>
       </Card>
-      <p className="mt-4 text-[13px] text-ink-muted">
-        Already registered?{" "}
-        <Link href="/login" className="font-medium text-brand-600 hover:text-brand-700">
-          Sign in
-        </Link>
-      </p>
+
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[13px] text-ink-muted">
+        <p>
+          Already registered?{" "}
+          <Link href="/login" className="font-medium text-brand-600 hover:text-brand-700">
+            Sign in
+          </Link>
+        </p>
+      </div>
     </div>
   );
 }

@@ -5,14 +5,22 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 const TABS = [
-  { href: "/client", label: "Home", icon: "home" },
-  { href: "/client/bookings", label: "Bookings", icon: "bookings" },
-  { href: "/marketplace", label: "Experts", icon: "experts" },
-  { href: "/client/profile", label: "My Profile", icon: "profile" },
+  { href: "/client", label: "Overview", icon: "home" },
+  { href: "/marketplace", label: "Find Engineers", icon: "experts" },
+  { href: "/client/bookings", label: "My Bookings", icon: "bookings" },
+  { href: "/client/repairs", label: "Service History", icon: "history" },
+  { href: "/client/profile", label: "Profile", icon: "profile" },
 ] as const;
 
 function TabIcon({ name }: { name: (typeof TABS)[number]["icon"] }) {
   const cls = "h-4 w-4";
+  if (name === "history") {
+    return (
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={cls}>
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" />
+      </svg>
+    );
+  }
   if (name === "home") {
     return (
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={cls}>

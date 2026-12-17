@@ -13,16 +13,18 @@ import {
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { ROLE_LABELS } from "@/lib/constants";
-import { initials, formatDate } from "@/lib/utils";
+import { formatDate } from "@/lib/utils";
 import { PageHeader, Card, CardHeader, StatCard } from "@/components/ui/card";
 import { Badge, VerificationBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
+import { ImageUploadField } from "@/components/ui/image-upload";
+import { PersonPhoto } from "@/components/ui/person-photo";
 import { Tabs } from "@/components/ui/tabs";
 import { ProgressBar } from "@/components/charts";
 
 export default function ProfilePage() {
-  const { currentUser, state, effectiveRole, updateEngineer, toast } = useStore();
+  const { currentUser, state, effectiveRole, updateEngineer, updateUser, toast } = useStore();
   const [tab, setTab] = useState("profile");
 
   const engineer = useMemo(
@@ -53,12 +55,13 @@ export default function ProfilePage() {
       {/* Identity card */}
       <Card className="mb-4 p-5">
         <div className="flex flex-wrap items-center gap-4">
-          <span
-            className="flex h-16 w-16 items-center justify-center rounded-2xl text-xl font-semibold text-white"
-            style={{ backgroundColor: currentUser.avatarColor }}
-          >
-            {initials(currentUser.name)}
-          </span>
+          <PersonPhoto
+            id={currentUser.id}
+            name={currentUser.name}
+            src={currentUser.photoUrl}
+            className="h-16 w-16 rounded-2xl text-xl"
+            backgroundColor={currentUser.avatarColor}
+          />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg font-semibold tracking-tight text-ink">{currentUser.name}</h2>
@@ -90,6 +93,25 @@ export default function ProfilePage() {
             {currentUser.oemId && <p className="mt-1 font-mono text-ink">{currentUser.oemId}</p>}
             {currentUser.partnerId && <p className="font-mono text-ink">{currentUser.partnerId}</p>}
           </div>
+        </div>
+      </Card>
+
+      <Card className="mb-4 p-5">
+        <CardHeader
+          title="Profile photo"
+          description="Upload a photo from your gallery. It appears across your workspace."
+        />
+        <div className="mt-3 max-w-xs">
+          <ImageUploadField
+            label="Photo"
+            hint="Saved locally for this demo."
+            value={currentUser.photoUrl}
+            aspect="square"
+            onChange={(url) => {
+              updateUser(currentUser.id, { photoUrl: url });
+              toast(url ? "Profile photo updated" : "Profile photo removed");
+            }}
+          />
         </div>
       </Card>
 
