@@ -15,7 +15,6 @@ import {
   Settings,
   ShieldCheck,
   Ticket,
-  UserPlus,
   UserSquare2,
   Users,
   Wrench,
@@ -59,7 +58,6 @@ export const NAV_SECTIONS: Record<AccountType, NavSection[]> = {
         { href: "/vendor/assignments", label: "Assignment workflow", icon: ListChecks, permission: "eng.requests.view", match: ["/vendor/assignments"] },
         { href: "/vendor/repair-requests", label: "Repair requests", icon: Wrench, permission: "repair.requests.view", match: ["/vendor/repair-requests"] },
         { href: "/vendor/engineers", label: "My team", icon: Users, permission: "eng.onboarding.submit", match: ["/vendor/engineers"] },
-        { href: "/vendor/onboarding", label: "Onboard engineer", icon: UserPlus, permission: "eng.onboarding.submit" },
       ],
     },
     {

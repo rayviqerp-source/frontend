@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   ClipboardList,
   Star,
-  UserPlus,
   Users,
   Wrench,
   Zap,
@@ -16,7 +15,6 @@ import {
 import { useStore } from "@/lib/store";
 import { usePartnerScope } from "@/components/vendor/scope";
 import { Badge, PriorityBadge, StatusBadge, VerificationBadge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardHeader, PageHeader, StatCard } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/states";
 import { ProgressBar } from "@/components/charts";
@@ -106,11 +104,6 @@ export default function VendorDashboardPage() {
             <Badge tone={partner.status === "active" ? "green" : "gray"} dot>
               {partner.name} · {partner.city}
             </Badge>
-            <Link href="/vendor/onboarding">
-              <Button>
-                <UserPlus className="h-4 w-4" aria-hidden /> Onboard engineer
-              </Button>
-            </Link>
           </div>
         }
       />
@@ -147,14 +140,9 @@ export default function VendorDashboardPage() {
           {engineers.length === 0 ? (
             <div className="px-5 pb-5">
               <EmptyState
-                icon={<UserPlus className="h-5 w-5" />}
+                icon={<Users className="h-5 w-5" />}
                 title="No engineers yet"
-                description="Onboard your first technician to start receiving OEM offers."
-                action={
-                  <Link href="/vendor/onboarding">
-                    <Button size="sm">Onboard engineer</Button>
-                  </Link>
-                }
+                description="Engineers are assigned by RAYVIQ Super Admin from the verified network."
               />
             </div>
           ) : (

@@ -14,7 +14,6 @@ import {
   Phone,
   Star,
   TicketIcon,
-  UserPlus,
   Users,
   Wrench,
 } from "lucide-react";
@@ -37,10 +36,7 @@ import { EmptyState } from "@/components/ui/states";
  * bottom (quick actions card).
  */
 
-const TOP_ACTIONS = [
-  { href: "/vendor/engineers", icon: Users, label: "My engineers" },
-  { href: "/vendor/onboarding", icon: UserPlus, label: "Onboarding" },
-];
+const TOP_ACTIONS = [{ href: "/vendor/engineers", icon: Users, label: "My engineers" }];
 
 const BOTTOM_ACTIONS = [
   {
@@ -54,12 +50,6 @@ const BOTTOM_ACTIONS = [
     icon: TicketIcon,
     label: "Live requests",
     description: "Dispatch offers waiting for acceptance.",
-  },
-  {
-    href: "/vendor/onboarding",
-    icon: UserPlus,
-    label: "Add technicians",
-    description: "Onboard and verify new engineers.",
   },
 ];
 

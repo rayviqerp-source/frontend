@@ -8,7 +8,6 @@ import {
   Phone,
   ShieldCheck,
   Star,
-  UserPlus,
   Users,
   Wrench,
 } from "lucide-react";
@@ -88,11 +87,6 @@ export default function VendorEngineersPage() {
         actions={
           <div className="flex items-center gap-2">
             {isDemoFallback && <Badge tone="cyan" dot>Demo scope</Badge>}
-            <Link href="/vendor/onboarding">
-              <Button>
-                <UserPlus className="h-4 w-4" aria-hidden /> Onboard engineer
-              </Button>
-            </Link>
           </div>
         }
       />
@@ -130,19 +124,12 @@ export default function VendorEngineersPage() {
         {rows.length === 0 ? (
           <div className="p-4">
             <EmptyState
-              icon={<UserPlus className="h-5 w-5" />}
-              title={engineers.length === 0 ? "No engineers onboarded yet" : "No engineers match"}
+              icon={<Users className="h-5 w-5" />}
+              title={engineers.length === 0 ? "No engineers assigned yet" : "No engineers match"}
               description={
                 engineers.length === 0
-                  ? "Onboard your first technician — they'll enter the RAYVIQ verification queue and become dispatch-ready once approved."
+                  ? "Engineers are assigned by RAYVIQ Super Admin from the verified network."
                   : "Adjust the search or verification filter."
-              }
-              action={
-                engineers.length === 0 ? (
-                  <Link href="/vendor/onboarding">
-                    <Button size="sm">Onboard engineer</Button>
-                  </Link>
-                ) : undefined
               }
             />
           </div>

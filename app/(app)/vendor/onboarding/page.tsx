@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,6 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { accountTypeForRole } from "@/lib/account";
 import { usePartnerScope } from "@/components/vendor/scope";
 import { PRODUCT_CATEGORY_LABELS } from "@/lib/constants";
 import { Badge, VerificationBadge } from "@/components/ui/badge";
@@ -70,8 +72,16 @@ const emptyForm = {
 };
 
 export default function VendorOnboardingPage() {
-  const { addEngineer } = useStore();
+  const router = useRouter();
+  const { addEngineer, effectiveRole } = useStore();
   const { partner, engineers } = usePartnerScope();
+
+  /* Engineer onboarding is a RAYVIQ Super Admin responsibility. A vendor
+     requests an engineer for a location instead of onboarding one itself. */
+  const vendorBlocked = accountTypeForRole(effectiveRole) === "oem";
+  useEffect(() => {
+    if (vendorBlocked) router.replace("/dashboard");
+  }, [vendorBlocked, router]);
 
   const [step, setStep] = useState(1);
   const [done, setDone] = useState(false);
@@ -84,6 +94,8 @@ export default function VendorOnboardingPage() {
     pan: [],
     bank: [],
   });
+
+  if (vendorBlocked) return null;
 
   if (!partner) {
     return (
