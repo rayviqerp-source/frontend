@@ -11,7 +11,6 @@ import {
   ListChecks,
   Mail,
   MapPinned,
-  Search,
   Settings,
   ShieldCheck,
   Ticket,
@@ -71,7 +70,6 @@ export const NAV_SECTIONS: Record<AccountType, NavSection[]> = {
     {
       title: "General",
       items: [
-        { href: "/search", label: "Search", icon: Search, permission: "shared.search" },
         { href: "/notifications", label: "Notifications", icon: Mail, permission: "shared.notifications" },
         { href: "/settings", label: "Settings", icon: Settings, permission: "shared.settings" },
       ],
