@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Building2,
   MapPin,
@@ -12,6 +13,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { accountTypeForRole } from "@/lib/account";
 import { usePartnerScope } from "@/components/vendor/scope";
 import { Badge, VerificationBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -33,8 +35,16 @@ const AVAILABILITY_TONES = {
 } as const;
 
 export default function VendorEngineersPage() {
-  const { updateEngineer, toast } = useStore();
+  const router = useRouter();
+  const { updateEngineer, toast, effectiveRole } = useStore();
   const { partner, engineers, isDemoFallback } = usePartnerScope();
+
+  /* OEM/Vendor has no engineers of its own — engineers are RAYVIQ's team,
+     allocated by the Super Admin. Redirect accidental deep links. */
+  const vendorBlocked = accountTypeForRole(effectiveRole) === "oem";
+  useEffect(() => {
+    if (vendorBlocked) router.replace("/dashboard");
+  }, [vendorBlocked, router]);
 
   const [query, setQuery] = useState("");
   const [verification, setVerification] = useState("");
@@ -58,6 +68,8 @@ export default function VendorEngineersPage() {
   }, [engineers, query, verification]);
 
   const detail = detailId ? engineers.find((e) => e.id === detailId) ?? null : null;
+
+  if (vendorBlocked) return null;
 
   if (!partner) {
     return (

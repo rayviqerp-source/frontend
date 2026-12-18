@@ -332,14 +332,13 @@ export function OemOverview() {
 export function VendorOverview() {
   const router = useRouter();
   const { state } = useStore();
+  /* Engineers stay an internal input for job counts; the vendor UI no longer
+     presents them as "your team" — they belong to the RAYVIQ network. */
   const { partner, engineers } = usePartnerScope();
 
-  const teamTickets = useMemo(
-    () => {
-      const ids = new Set(engineers.map((e) => e.id));
-      return state.tickets.filter((t) => t.assignedEngineerId != null && ids.has(t.assignedEngineerId));
-    },
-    [state.tickets, engineers],
+  const teamEngineerIds = new Set(engineers.map((e) => e.id));
+  const teamTickets = state.tickets.filter(
+    (t) => t.assignedEngineerId != null && teamEngineerIds.has(t.assignedEngineerId),
   );
   const repairRequests = useMemo(
     () => state.repairRequests.filter((r) => r.companyId === partner?.id),
@@ -348,7 +347,6 @@ export function VendorOverview() {
   const activeJobs = teamTickets.filter((t) =>
     ["accepted", "contact_pending", "visit_scheduled", "in_progress"].includes(t.status),
   ).length;
-  const available = engineers.filter((e) => e.availability === "available" && e.status === "active").length;
   const pendingRepairs = repairRequests.filter((r) => r.status === "pending").length;
   const recent = [...teamTickets].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1)).slice(0, 6);
 
@@ -360,37 +358,11 @@ export function VendorOverview() {
       />
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        <StatCard label="Team size" value={engineers.length} hint={`${engineers.filter((e) => e.verification === "approved").length} verified`} icon={<Users className="h-4 w-4" />} tone="brand" />
-        <StatCard label="Available now" value={available} hint="Ready for dispatch" icon={<Wrench className="h-4 w-4" />} tone="success" />
-        <StatCard label="Active jobs" value={activeJobs} hint="Across your technicians" icon={<ClipboardList className="h-4 w-4" />} />
+        <StatCard label="Active jobs" value={activeJobs} hint="Rayviq engineers on your requests" icon={<ClipboardList className="h-4 w-4" />} />
         <StatCard label="New repair requests" value={pendingRepairs} hint="Awaiting your response" icon={<AlertTriangle className="h-4 w-4" />} tone={pendingRepairs ? "warning" : "success"} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card padded={false}>
-          <div className="px-5 pt-5">
-            <CardHeader title="Your team" description="Verification, availability and workload" action={<Link href="/vendor/engineers" className="text-[12px] font-medium text-brand-700">Manage</Link>} />
-          </div>
-          {engineers.length === 0 ? (
-            <div className="px-5 pb-5">
-              <EmptyState icon={<Users className="h-5 w-5" />} title="No engineers yet" description="Engineers are assigned by RAYVIQ Super Admin from the verified network." />
-            </div>
-          ) : (
-            <ul className="divide-y divide-line border-t border-line">
-              {engineers.slice(0, 5).map((e) => (
-                <li key={e.id} className="flex flex-wrap items-center gap-2 px-5 py-3">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-50 text-[10px] font-bold text-brand-700">{initials(e.name)}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium text-ink">{e.name}</span>
-                    <span className="block text-[11px] text-ink-faint">{e.city} · {e.completedJobs} jobs</span>
-                  </span>
-                  <Badge tone={e.verification === "approved" ? "green" : "amber"} dot>{e.verification.replace(/_/g, " ")}</Badge>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-
         <Card>
           <CardHeader title="Repair inbox" description="Requests sent to your company" action={<Link href="/vendor/repair-requests" className="text-[12px] font-medium text-brand-700">Open inbox</Link>} />
           {repairRequests.length === 0 ? (

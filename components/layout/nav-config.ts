@@ -52,11 +52,12 @@ export const NAV_SECTIONS: Record<AccountType, NavSection[]> = {
       items: [
         { href: "/dashboard", label: "Dashboard", icon: Gauge },
         { href: "/oem/tickets", label: "Service requests", icon: Ticket, permission: "oem.tickets.view", match: ["/oem/tickets"] },
-        { href: "/oem/reports", label: "Service reports", icon: FileCheck2, permission: "oem.reports.review", match: ["/oem/reports"] },
+        /* Visible to every OEM / Vendor role: the page scopes reports to the
+           signed-in user (OEM scope, partner team, or engineer). */
+        { href: "/oem/reports", label: "Service reports", icon: FileCheck2, match: ["/oem/reports"] },
         /* Vendor-only tools — hidden from OEM roles by permissions. */
         { href: "/vendor/assignments", label: "Assignment workflow", icon: ListChecks, permission: "eng.requests.view", match: ["/vendor/assignments"] },
         { href: "/vendor/repair-requests", label: "Repair requests", icon: Wrench, permission: "repair.requests.view", match: ["/vendor/repair-requests"] },
-        { href: "/vendor/engineers", label: "My team", icon: Users, permission: "eng.onboarding.submit", match: ["/vendor/engineers"] },
       ],
     },
     {
