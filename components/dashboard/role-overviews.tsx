@@ -357,11 +357,6 @@ export function VendorOverview() {
       <PageHeader
         title="Partner overview"
         description={`${partner?.name ?? "Your service partner"} · your team, live assignments and repair inbox.`}
-        actions={
-          <Link href="/vendor/onboarding">
-            <Button><Plus className="h-4 w-4" aria-hidden /> Onboard engineer</Button>
-          </Link>
-        }
       />
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
@@ -378,7 +373,7 @@ export function VendorOverview() {
           </div>
           {engineers.length === 0 ? (
             <div className="px-5 pb-5">
-              <EmptyState icon={<Users className="h-5 w-5" />} title="No engineers yet" description="Onboard your first technician to start receiving offers." action={<Link href="/vendor/onboarding"><Button size="sm">Onboard engineer</Button></Link>} />
+              <EmptyState icon={<Users className="h-5 w-5" />} title="No engineers yet" description="Engineers are assigned by RAYVIQ Super Admin from the verified network." />
             </div>
           ) : (
             <ul className="divide-y divide-line border-t border-line">

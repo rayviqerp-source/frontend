@@ -89,13 +89,8 @@ export function EngineerHome() {
           <Card className="p-4">
             <EmptyState
               icon={<Users className="h-5 w-5" />}
-              title="No engineers onboarded yet"
-              description="Onboard your first technician to start receiving OEM dispatch offers."
-              action={
-                <Link href="/vendor/onboarding">
-                  <Button size="sm">Onboard engineer</Button>
-                </Link>
-              }
+              title="No engineers assigned yet"
+              description="Engineers are assigned by RAYVIQ Super Admin from the verified network."
             />
           </Card>
         ) : (
