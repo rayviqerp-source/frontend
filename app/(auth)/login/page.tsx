@@ -18,6 +18,11 @@ import { accountTypeForRole } from "@/lib/account";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/form";
 
+/** Demo personas shown as clickable chips (they only prefill the form):
+ *  exactly one vendor and one engineer. */
+const DEMO_PERSONA_IDS = ["USR-05", "USR-04"] as const;
+const DEMO_PASSWORD = "demo1234";
+
 const HIGHLIGHTS = [
   {
     icon: LayoutDashboard,
@@ -44,6 +49,17 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const demoPersonas = DEMO_PERSONA_IDS.map((id) => state.users.find((u) => u.id === id)).filter(
+    (u): u is NonNullable<typeof u> => Boolean(u),
+  );
+
+  /** Fill both sign-in fields so a demo account can be checked without retyping. */
+  const fillDemo = (demoEmail: string) => {
+    setEmail(demoEmail);
+    setPassword(DEMO_PASSWORD);
+    setError("");
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -199,6 +215,36 @@ export default function LoginPage() {
                 Sign in <ArrowRight className="h-4 w-4" />
               </Button>
             </form>
+
+            {/* Clickable demo logins — fills email + password for quick checking */}
+            <div className="mt-4 border-t border-line pt-3.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-faint">
+                Demo logins
+              </p>
+              <p className="mt-0.5 text-[11px] text-ink-muted">
+                Tap an account to fill both fields, then press Sign in.
+              </p>
+              <div className="mt-2 space-y-1.5">
+                {demoPersonas.map((u) => (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={() => fillDemo(u.email)}
+                    aria-label={`Fill sign-in fields for ${u.name}`}
+                    className="flex w-full items-center gap-2.5 rounded-lg border border-line bg-surface-alt/50 px-2.5 py-2 text-left transition-colors hover:border-brand-300 hover:bg-brand-50/50"
+                  >
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-50 text-[10px] font-bold text-brand-700">
+                      {u.name.split(" ").map((n) => n[0]).slice(0, 2).join("")}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[12px] font-medium text-ink">{u.name}</span>
+                      <span className="block truncate text-[10.5px] text-ink-faint">{u.email}</span>
+                    </span>
+                    <span className="shrink-0 text-[10.5px] font-medium text-brand-600">Fill →</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       </section>
