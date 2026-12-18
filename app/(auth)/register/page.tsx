@@ -39,12 +39,19 @@ export default function RegisterPage() {
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState("");
   const [choice, setChoice] = useState<Choice>("engineer");
+  /* Set when the page was opened for one specific path: the other path is then
+     hidden entirely (engineer onboarding never shows vendor onboarding and
+     vice versa). */
+  const [lockedChoice, setLockedChoice] = useState<Choice | null>(null);
 
   /* Honour the onboarding tab chosen on the sign-in page (?choice=oem|engineer). */
   useEffect(() => {
     const selected = new URLSearchParams(window.location.search).get("choice");
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync of the deep-linked onboarding tab
-    if (selected === "oem" || selected === "engineer") setChoice(selected);
+    if (selected === "oem" || selected === "engineer") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync of the deep-linked onboarding tab
+      setChoice(selected);
+      setLockedChoice(selected);
+    }
   }, []);
   const [form, setForm] = useState({
     company: "",
@@ -160,9 +167,14 @@ export default function RegisterPage() {
         </p>
       </div>
 
-      {/* Two clear entry options */}
-      <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Account type">
-        {CHOICES.map((c) => {
+      {/* One path per page: a deep-linked onboarding page shows only its own
+          option, never the other account type. */}
+      <div
+        className={cn("grid gap-3", !lockedChoice && "sm:grid-cols-2")}
+        role="radiogroup"
+        aria-label="Account type"
+      >
+        {(lockedChoice ? CHOICES.filter((c) => c.value === lockedChoice) : CHOICES).map((c) => {
           const Icon = c.icon;
           const active = choice === c.value;
           return (
@@ -171,7 +183,9 @@ export default function RegisterPage() {
               type="button"
               role="radio"
               aria-checked={active}
+              disabled={Boolean(lockedChoice)}
               onClick={() => {
+                if (lockedChoice) return;
                 setChoice(c.value);
                 setErrors({});
                 setServerError("");
