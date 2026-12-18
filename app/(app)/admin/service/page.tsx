@@ -89,6 +89,12 @@ export default function AdminServiceRequestsPage() {
   const [statusRemarks, setStatusRemarks] = useState("");
   const [updating, setUpdating] = useState(false);
 
+  const [tab, setTab] = useState<"requests" | "reports">("requests");
+  const [reports, setReports] = useState<ServiceRequest[]>([]);
+  const [reportFilter, setReportFilter] = useState("submitted");
+  const [reportRemarks, setReportRemarks] = useState("");
+  const [reviewing, setReviewing] = useState(false);
+
   const load = useCallback(async () => {
     setLoading(true);
     const result = await run(() =>
@@ -107,10 +113,22 @@ export default function AdminServiceRequestsPage() {
     }
   }, [run, statusFilter, priorityFilter, page]);
 
+  const loadReports = useCallback(async () => {
+    const result = await run(() =>
+      adminApi.reports({ reviewStatus: reportFilter || undefined }),
+    );
+    if (result) setReports(result.requests ?? []);
+  }, [run, reportFilter]);
+
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial backend data fetch on mount
     if (adminSession) void load();
   }, [adminSession, load]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch when the Reports tab is opened
+    if (adminSession && tab === "reports") void loadReports();
+  }, [adminSession, tab, loadReports]);
 
   const openRequest = async (requestId: string) => {
     const doc = await run(() => adminApi.request(requestId));
@@ -154,6 +172,22 @@ export default function AdminServiceRequestsPage() {
     }
   };
 
+  /** Forward the engineer's report to the OEM, or send it back for rework. */
+  const reviewReport = async (decision: "forward" | "rework") => {
+    if (!detail) return;
+    setReviewing(true);
+    const updated = await run(() =>
+      adminApi.reviewReport(detail.requestId, decision, reportRemarks.trim() || undefined),
+    );
+    setReviewing(false);
+    if (updated) {
+      setDetail(updated);
+      setReportRemarks("");
+      await load();
+      await loadReports();
+    }
+  };
+
   if (!backendReady) return <LoadingScreen label="Preparing control centre…" />;
   if (!isAdminUi) {
     return (
@@ -190,6 +224,28 @@ export default function AdminServiceRequestsPage() {
 
       {error && <ErrorState description={error} />}
 
+      {/* Module tabs: live requests vs. engineer reports awaiting RAYVIQ review */}
+      <div className="flex w-fit items-center gap-1 rounded-lg border border-line bg-surface p-1">
+        {([
+          ["requests", "Service requests"],
+          ["reports", "Reports"],
+        ] as const).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setTab(key)}
+            aria-pressed={tab === key}
+            className={`rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors ${
+              tab === key ? "bg-brand-600 text-white" : "text-ink-soft hover:bg-surface-alt"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "requests" && (
+      <>
       <div className="flex flex-wrap items-end gap-2">
         <Select
           value={statusFilter}
@@ -302,6 +358,88 @@ export default function AdminServiceRequestsPage() {
           </>
         )}
       </div>
+      </>
+      )}
+
+      {/* ---------------- Engineer reports awaiting OEM forwarding ---------------- */}
+      {tab === "reports" && (
+        <div className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+          <div className="flex flex-wrap items-end gap-2 border-b border-line p-4">
+            <Select
+              value={reportFilter}
+              onChange={(e) => setReportFilter(e.target.value)}
+              placeholder="All reports"
+              options={[
+                { value: "submitted", label: "Awaiting RAYVIQ review" },
+                { value: "needs_rework", label: "Sent back for rework" },
+                { value: "forwarded", label: "Forwarded to OEM" },
+              ]}
+              className="w-56"
+              aria-label="Filter reports"
+            />
+            <span className="ml-auto pb-1 text-[11px] text-ink-faint">{reports.length} reports</span>
+          </div>
+          {reports.length === 0 ? (
+            <div className="p-4">
+              <EmptyState
+                icon={<ClipboardList className="h-5 w-5" />}
+                title="No reports in this state"
+                description="Engineer reports appear here after the engineer submits them from a job."
+              />
+            </div>
+          ) : (
+            <Table>
+              <THead
+                columns={[
+                  { label: "Request" },
+                  { label: "Engineer" },
+                  { label: "Customer / site" },
+                  { label: "Location" },
+                  { label: "Submitted" },
+                  { label: "Review" },
+                  { label: "Action" },
+                ]}
+              />
+              <TBody>
+                {reports.map((request) => (
+                  <Tr key={request.requestId}>
+                    <Td className="whitespace-nowrap font-mono text-xs font-medium text-brand-700">
+                      {request.requestId}
+                    </Td>
+                    <Td className="text-xs">
+                      {request.report?.engineerUserId ?? request.assignedEngineerName ?? "—"}
+                    </Td>
+                    <Td className="text-xs">{request.customerName}</Td>
+                    <Td className="text-xs">{request.city}</Td>
+                    <Td className="whitespace-nowrap text-xs text-ink-muted">
+                      {request.report?.submittedAt ? formatDate(request.report.submittedAt) : "—"}
+                    </Td>
+                    <Td>
+                      <Badge
+                        tone={
+                          request.report?.reviewStatus === "forwarded"
+                            ? "green"
+                            : request.report?.reviewStatus === "needs_rework"
+                              ? "red"
+                              : "amber"
+                        }
+                        dot
+                      >
+                        {(request.report?.reviewStatus ?? "submitted").replace(/_/g, " ")}
+                      </Badge>
+                    </Td>
+                    <Td>
+                      <Button size="sm" variant="outline" onClick={() => void openRequest(request.requestId)}>
+                        Review
+                      </Button>
+                    </Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </Table>
+          )}
+        </div>
+      )}
 
       {/* ---------------- Request detail + allocation ---------------- */}
       <Modal
@@ -503,12 +641,77 @@ export default function AdminServiceRequestsPage() {
             </div>
 
             {detail.report && (
-              <div className="rounded-lg border border-line bg-surface-alt p-3 text-[12px]">
-                <p className="flex items-center gap-1 font-semibold text-ink">
-                  <Wrench className="h-3.5 w-3.5" aria-hidden /> Repair report
-                </p>
-                <p className="mt-1 text-ink-muted">{detail.report.diagnosis}</p>
-                <p className="text-ink-muted">{detail.report.workPerformed}</p>
+              <div className="rounded-xl border border-line p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="flex items-center gap-1 text-[13px] font-semibold text-ink">
+                    <Wrench className="h-3.5 w-3.5" aria-hidden /> Engineer report
+                  </p>
+                  <Badge
+                    tone={
+                      detail.report.reviewStatus === "forwarded"
+                        ? "green"
+                        : detail.report.reviewStatus === "needs_rework"
+                          ? "red"
+                          : "amber"
+                    }
+                    dot
+                  >
+                    {(detail.report.reviewStatus ?? "submitted").replace(/_/g, " ")}
+                  </Badge>
+                  <span className="text-[11px] text-ink-faint">
+                    {detail.report.submittedAt ? formatDate(detail.report.submittedAt) : ""}
+                  </span>
+                </div>
+                <div className="mt-2 grid gap-1 text-[12px]">
+                  <p className="text-ink-muted"><strong className="font-medium text-ink">Diagnosis:</strong> {detail.report.diagnosis}</p>
+                  <p className="text-ink-muted"><strong className="font-medium text-ink">Work performed:</strong> {detail.report.workPerformed}</p>
+                  {detail.report.partsReplaced ? (
+                    <p className="text-ink-muted"><strong className="font-medium text-ink">Parts replaced:</strong> {detail.report.partsReplaced}</p>
+                  ) : null}
+                  {detail.report.completionDetails ? (
+                    <p className="text-ink-muted"><strong className="font-medium text-ink">Completion:</strong> {detail.report.completionDetails}</p>
+                  ) : null}
+                  {detail.report.finalRemarks ? (
+                    <p className="text-ink-muted"><strong className="font-medium text-ink">Final remarks:</strong> {detail.report.finalRemarks}</p>
+                  ) : null}
+                  {(detail.report.photos ?? []).length > 0 && (
+                    <p className="flex flex-wrap gap-2">
+                      {detail.report.photos.map((photo) => (
+                        <a key={photo.url} href={photo.url} target="_blank" rel="noreferrer" className="text-brand-700 underline">
+                          {photo.name}
+                        </a>
+                      ))}
+                    </p>
+                  )}
+                </div>
+
+                {detail.report.reviewStatus !== "forwarded" && (
+                  <div className="mt-3 border-t border-line pt-3">
+                    <Textarea
+                      label="Review remarks (required to send back)"
+                      value={reportRemarks}
+                      onChange={(e) => setReportRemarks(e.target.value)}
+                      rows={2}
+                      placeholder="e.g. Add the serial number photo and the measured output values"
+                    />
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <Button
+                        variant="outline"
+                        loading={reviewing}
+                        disabled={!reportRemarks.trim()}
+                        onClick={() => void reviewReport("rework")}
+                      >
+                        Send back for rework
+                      </Button>
+                      <Button loading={reviewing} onClick={() => void reviewReport("forward")}>
+                        Forward to OEM
+                      </Button>
+                    </div>
+                    <p className="mt-1 text-[10px] text-ink-faint">
+                      OEM ko report sirf forward karne ke baad dikhti hai.
+                    </p>
+                  </div>
+                )}
               </div>
             )}
           </div>

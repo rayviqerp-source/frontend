@@ -297,6 +297,12 @@ export interface RepairReport {
   photos: { name: string; url: string }[];
   submittedAt: string;
   updatedAt: string;
+  /** RAYVIQ review before the OEM receives the report. */
+  reviewStatus?: "submitted" | "forwarded" | "needs_rework" | "approved";
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewRemarks?: string;
+  forwardedAt?: string;
 }
 
 export type ServicePriority = "low" | "medium" | "high" | "critical";
@@ -682,6 +688,18 @@ export const adminApi = {
       method: "POST",
       body: { decision, remarks },
     }),
+  reports: (params: { reviewStatus?: string; page?: number; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.reviewStatus) query.set("reviewStatus", params.reviewStatus);
+    query.set("page", String(params.page ?? 1));
+    query.set("limit", String(params.limit ?? 50));
+    return apiRequest<Paged<ServiceRequest>>(`/service/requests/reports?${query}`);
+  },
+  reviewReport: (requestId: string, decision: "forward" | "rework", remarks?: string) =>
+    apiRequest<ServiceRequest>(`/service/requests/${requestId}/report-review`, {
+      method: "PATCH",
+      body: { decision, remarks },
+    }),
   setStatus: (requestId: string, status: string, remarks?: string) =>
     apiRequest<ServiceRequest>(`/service/requests/${requestId}/status`, {
       method: "PATCH",
@@ -793,6 +811,7 @@ export const oemApi = {
 
 export const engineerApi = {
   myJobs: () => apiRequest<{ count: number; jobs: ServiceRequest[] }>("/service/requests/my-jobs"),
+  myReports: () => apiRequest<{ count: number; requests: ServiceRequest[] }>("/service/requests/my-reports"),
   job: (requestId: string) => apiRequest<ServiceRequest>(`/service/requests/${requestId}`),
   updateStatus: (requestId: string, status: string, remarks?: string) =>
     apiRequest<ServiceRequest>(`/service/requests/${requestId}/job-status`, {
